@@ -3,8 +3,9 @@ import { CharacterModel } from '../game/actor';
 import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
 import { modelSized } from '../game/assets';
+import { DEFAULT_LOOK, Look } from '../game/looks';
 
-export type MenuView = 'lobby' | 'armory' | 'weapon';
+export type MenuView = 'lobby' | 'armory' | 'weapon' | 'wardrobe';
 
 const ARMORY_X = 60;
 const VIEWER_X = 120;
@@ -63,7 +64,7 @@ export class MenuScene {
     s.fog = new THREE.Fog(0x9fd8ff, 26, 70);
     s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.7));
 
-    this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'));
+    this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'), DEFAULT_LOOK);
     this.buildLobby();
     this.buildArmory();
     this.buildViewer();
@@ -242,10 +243,26 @@ export class MenuScene {
     s.add(key, key.target, rim);
   }
 
+  /** extra spin while the wardrobe is open (drag to turn) */
+  heroSpin = 0;
+  private heroLook: Look = DEFAULT_LOOK;
+
+  setHeroLook(look: Look): void {
+    this.heroLook = { ...look };
+    const parent = this.hero.root.parent!;
+    const pos = this.hero.root.position.clone();
+    parent.remove(this.hero.root);
+    this.hero.dispose();
+    this.hero = new CharacterModel(0x3b82f6, weaponById(this.heroWeapon || 'rifle'), this.heroLook);
+    this.hero.root.position.copy(pos);
+    parent.add(this.hero.root);
+  }
+
   setHeroWeapon(id: string): void {
     if (id === this.heroWeapon) return;
     this.heroWeapon = id;
     this.hero.setWeapon(weaponById(id));
+    void this.heroLook;
   }
 
   setView(view: MenuView, weaponId?: string): void {
@@ -279,6 +296,10 @@ export class MenuScene {
         return narrow
           ? { pos: new THREE.Vector3(VIEWER_X, 2.8, 11), look: new THREE.Vector3(VIEWER_X, 0.2, 0) }
           : { pos: new THREE.Vector3(VIEWER_X + 2.9, 2.9, 9.5), look: new THREE.Vector3(VIEWER_X + 2.9, 2.3, 0) };
+      case 'wardrobe':
+        return narrow
+          ? { pos: new THREE.Vector3(0, 2.4, 8.5), look: new THREE.Vector3(0, 3.2, 0) }
+          : { pos: new THREE.Vector3(0.2, 2.3, 6.6), look: new THREE.Vector3(0.2, 2.05, 0) };
       default:
         return narrow
           ? { pos: new THREE.Vector3(1.4, 3.4, 12), look: new THREE.Vector3(0.2, 2.2, 0) }
@@ -303,7 +324,8 @@ export class MenuScene {
     this.camera.position.set(this.camPos.x + sway, this.camPos.y, this.camPos.z);
     this.camera.lookAt(this.camLook);
 
-    this.hero.root.rotation.y = -0.8 + Math.sin(this.t * 0.6) * 0.1;
+    if (this.view === 'wardrobe') this.hero.root.rotation.y = this.heroSpin;
+    else this.hero.root.rotation.y = -0.8 + Math.sin(this.t * 0.6) * 0.1;
     this.hero.update(dt, 0);
 
     for (const r of this.rack) {

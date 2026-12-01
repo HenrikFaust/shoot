@@ -11,6 +11,7 @@ import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
 import { mapById } from './maps';
 import { Pickup, PickupKind, animatePickup, buildPickupMesh } from './pickups';
 import { Minimap } from '../ui/minimap';
+import type { Look } from './looks';
 
 export interface MatchOptions {
   mode: string;
@@ -29,6 +30,8 @@ export interface MatchOptions {
   /** extra data for the mission mode */
   mission?: unknown;
   settings?: GameSettings;
+  /** the player's wardrobe look */
+  look?: Look;
 }
 
 export interface GameSettings {
@@ -146,7 +149,7 @@ export class Game {
         // every bot gets its own weapon, drawn from what suits the mode
         const pool = this.mode.botWeapons ?? WEAPONS.map((w) => w.id);
         const def = isPlayer ? weaponById(opts.weapon) : weaponById(pool[(i + team * 2) % pool.length]);
-        const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1);
+        const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1, isPlayer ? opts.look : undefined);
         if (isPlayer) {
           a.maxHp = opts.maxHp ?? 100;
           a.speedMul = opts.speedMul ?? 1;
@@ -672,8 +675,8 @@ export class Game {
   }
 
   /** Add a bot mid-match (mission guards, waves, bosses). */
-  spawnBot(team: 0 | 1, pos: THREE.Vector3, weaponId: string, o: { hp?: number; scale?: number; name?: string; dummy?: boolean } = {}): Actor {
-    const a = new Actor(o.name ?? BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0], team, false, weaponById(weaponId));
+  spawnBot(team: 0 | 1, pos: THREE.Vector3, weaponId: string, o: { hp?: number; scale?: number; name?: string; dummy?: boolean; look?: Look } = {}): Actor {
+    const a = new Actor(o.name ?? BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0], team, false, weaponById(weaponId), 1, o.look);
     if (o.scale) a.model.root.scale.setScalar(o.scale);
     a.maxHp = o.hp ?? 100;
     if (!o.dummy) a.brain = new BotBrain(a, this.difficulty);

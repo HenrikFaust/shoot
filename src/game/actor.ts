@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WeaponDef, WeaponState } from './weapons';
 import { buildGun } from './gunModel';
 import type { BotBrain } from './bot';
+import { Look, randomLook, resolveLook } from './looks';
 
 export const TEAM_COLORS = [0x3b82f6, 0xef4444] as const;
 export const TEAM_CSS = ['#4f93ff', '#ff5a5a'] as const;
@@ -10,8 +11,6 @@ export const MODEL_SCALE = 1;
 /** height of the gun / bullets above the floor */
 export const GUN_Y = 1.95 * MODEL_SCALE;
 
-const SKINS = [0xffd7a8, 0xf5c897, 0xe0a370, 0xc68642, 0x8d5524, 0xffcc4d];
-const HAIR = [0x2b1d14, 0x5a3a22, 0xd9a441, 0x1b1b1b, 0xa0522d];
 const box = new THREE.BoxGeometry(1, 1, 1);
 const barGeo = new THREE.PlaneGeometry(1.3, 0.18);
 /** dark outlines make every block readable (Roblox look) */
@@ -27,8 +26,7 @@ function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number
   return m;
 }
 
-export type HatStyle = 'helmet' | 'cap' | 'hair' | 'beanie';
-const pick = <T,>(a: readonly T[]) => a[(Math.random() * a.length) | 0];
+export type { HatStyle } from './looks';
 
 /** Blocky Roblox-style character built from boxes. Faces +z. */
 export class CharacterModel {
@@ -46,14 +44,18 @@ export class CharacterModel {
   private flashing = false;
   private gunLen = 1;
 
-  constructor(teamColor: number, weapon: WeaponDef, hat: HatStyle = pick(['helmet', 'cap', 'hair', 'beanie'] as const), scale = 1) {
-    const shirt = this.mat(teamColor);
-    const skin = this.mat(pick(SKINS));
-    const pants = this.mat(new THREE.Color(teamColor).multiplyScalar(0.35).getHex());
+  constructor(teamColor: number, weapon: WeaponDef, lookIn: Look = randomLook(), scale = 1) {
+    const look = resolveLook(lookIn);
+    const team = new THREE.Color(teamColor);
+    const shirt = this.mat(look.torso ?? teamColor);
+    const skin = this.mat(look.skin);
+    const pants = this.mat(look.pants || team.clone().multiplyScalar(0.35).getHex());
     const dark = this.mat(0x15171d);
     const white = this.mat(0xffffff);
-    const gear = this.mat(new THREE.Color(teamColor).multiplyScalar(0.6).getHex());
-    const accent = this.mat(new THREE.Color(teamColor).lerp(new THREE.Color(0xffffff), 0.45).getHex());
+    const gear = this.mat(team.clone().multiplyScalar(0.6).getHex());
+    // with a costume the team colour lives on the stripe so teams stay readable
+    const accent = this.mat(look.torso !== undefined ? teamColor : team.clone().lerp(new THREE.Color(0xffffff), 0.45).getHex());
+    const hairM = this.mat(look.hatColor);
 
     for (const [leg, x] of [[this.legL, -0.26], [this.legR, 0.26]] as const) {
       leg.position.set(x, 1, 0);
@@ -62,43 +64,130 @@ export class CharacterModel {
     }
 
     const torso = part(shirt, 1.06, 1.04, 0.56, 0, 1.52, 0);
-    const stripe = part(accent, 1.08, 0.14, 0.58, 0, 1.78, 0, false);
+    const stripe = part(accent, 1.08, look.torso !== undefined ? 0.2 : 0.14, 0.58, 0, 1.78, 0, false);
     const belt = part(dark, 1.08, 0.12, 0.6, 0, 1.06, 0);
     const buckle = part(this.mat(0xffd23f), 0.18, 0.1, 0.04, 0, 1.06, 0.31, false);
     const head = part(skin, 0.84, 0.8, 0.8, 0, 2.46, 0);
-    // face: eyes with highlights + smile
-    const face = new THREE.Group();
-    for (const ex of [-0.17, 0.17]) {
-      face.add(part(dark, 0.13, 0.2, 0.03, ex, 2.53, 0.41, false));
-      face.add(part(white, 0.05, 0.06, 0.03, ex + 0.03, 2.58, 0.425, false));
-    }
-    face.add(part(dark, 0.3, 0.05, 0.03, 0, 2.3, 0.41, false));
-    face.add(part(dark, 0.05, 0.08, 0.03, -0.16, 2.33, 0.41, false));
-    face.add(part(dark, 0.05, 0.08, 0.03, 0.16, 2.33, 0.41, false));
+    const extras: THREE.Object3D[] = [];
+    const add = (...o: THREE.Object3D[]) => extras.push(...o);
 
-    const hats: THREE.Object3D[] = [];
-    if (hat === 'helmet') {
-      hats.push(part(gear, 0.94, 0.3, 0.94, 0, 2.94, -0.02), part(gear, 0.94, 0.08, 0.22, 0, 2.81, 0.48));
-    } else if (hat === 'cap') {
-      hats.push(part(shirt, 0.9, 0.22, 0.88, 0, 2.95, 0), part(shirt, 0.86, 0.07, 0.38, 0, 2.86, 0.56), part(white, 0.2, 0.14, 0.03, 0, 2.96, 0.45, false));
-    } else if (hat === 'beanie') {
-      hats.push(part(accent, 0.9, 0.3, 0.9, 0, 2.95, 0), part(gear, 0.92, 0.1, 0.92, 0, 2.82, 0));
-    } else {
-      const hair = this.mat(pick(HAIR));
-      hats.push(part(hair, 0.9, 0.2, 0.88, 0, 2.93, -0.02), part(hair, 0.9, 0.5, 0.18, 0, 2.62, -0.39));
+    // ---- face
+    const eyes = (color: THREE.Material, h = 0.2) => {
+      for (const ex of [-0.17, 0.17]) {
+        add(part(color, 0.13, h, 0.03, ex, 2.53, 0.41, false));
+        if (color === dark) add(part(white, 0.05, 0.06, 0.03, ex + 0.03, 2.58, 0.425, false));
+      }
+    };
+    switch (look.face) {
+      case 'grin':
+        eyes(dark);
+        add(part(dark, 0.4, 0.14, 0.03, 0, 2.3, 0.41, false), part(white, 0.34, 0.06, 0.03, 0, 2.33, 0.42, false));
+        break;
+      case 'serious':
+        eyes(dark, 0.14);
+        add(part(dark, 0.22, 0.05, 0.03, 0, 2.3, 0.41, false));
+        add(part(dark, 0.18, 0.04, 0.03, -0.17, 2.66, 0.41, false), part(dark, 0.18, 0.04, 0.03, 0.17, 2.66, 0.41, false));
+        break;
+      case 'cool':
+        add(part(dark, 0.7, 0.14, 0.04, 0, 2.54, 0.42, false));
+        add(part(dark, 0.26, 0.05, 0.03, 0.04, 2.3, 0.41, false));
+        break;
+      case 'surprised':
+        eyes(dark, 0.24);
+        add(part(dark, 0.12, 0.14, 0.03, 0, 2.29, 0.41, false));
+        break;
+      case 'ninja':
+        add(part(dark, 0.86, 0.82, 0.82, 0, 2.46, 0));
+        add(part(skin, 0.86, 0.16, 0.83, 0, 2.54, 0, false));
+        for (const ex of [-0.17, 0.17]) add(part(dark, 0.12, 0.08, 0.03, ex, 2.54, 0.43, false));
+        break;
+      case 'robot':
+        for (const ex of [-0.17, 0.17]) add(part(this.mat(0x3fcf6e), 0.16, 0.12, 0.03, ex, 2.53, 0.41, false));
+        add(part(dark, 0.4, 0.12, 0.03, 0, 2.3, 0.41, false));
+        for (const gx of [-0.12, 0, 0.12]) add(part(this.mat(0x9aa5b5), 0.03, 0.12, 0.035, gx, 2.3, 0.415, false));
+        break;
+      case 'pirate':
+        eyes(dark);
+        add(part(dark, 0.2, 0.2, 0.04, 0.17, 2.53, 0.42, false), part(dark, 0.84, 0.04, 0.03, 0, 2.62, 0.41, false));
+        add(part(this.mat(0x5a3a22), 0.6, 0.24, 0.1, 0, 2.18, 0.39));
+        break;
+      default:
+        eyes(dark);
+        add(part(dark, 0.3, 0.05, 0.03, 0, 2.3, 0.41, false));
+        add(part(dark, 0.05, 0.08, 0.03, -0.16, 2.33, 0.41, false), part(dark, 0.05, 0.08, 0.03, 0.16, 2.33, 0.41, false));
+    }
+
+    // ---- head wear
+    switch (look.hat) {
+      case 'helmet':
+        add(part(gear, 0.94, 0.3, 0.94, 0, 2.94, -0.02), part(gear, 0.94, 0.08, 0.22, 0, 2.81, 0.48));
+        break;
+      case 'cap':
+        add(part(shirt, 0.9, 0.22, 0.88, 0, 2.95, 0), part(shirt, 0.86, 0.07, 0.38, 0, 2.86, 0.56), part(white, 0.2, 0.14, 0.03, 0, 2.96, 0.45, false));
+        break;
+      case 'beanie':
+        add(part(hairM, 0.9, 0.3, 0.9, 0, 2.95, 0), part(gear, 0.92, 0.1, 0.92, 0, 2.82, 0), part(white, 0.16, 0.12, 0.16, 0, 3.15, 0));
+        break;
+      case 'hair':
+        add(part(hairM, 0.9, 0.2, 0.88, 0, 2.93, -0.02), part(hairM, 0.9, 0.5, 0.18, 0, 2.62, -0.39));
+        break;
+      case 'hairLong':
+        add(part(hairM, 0.92, 0.22, 0.9, 0, 2.94, -0.02), part(hairM, 0.92, 0.95, 0.2, 0, 2.42, -0.4));
+        add(part(hairM, 0.12, 0.6, 0.6, -0.46, 2.6, -0.05), part(hairM, 0.12, 0.6, 0.6, 0.46, 2.6, -0.05));
+        break;
+      case 'mohawk':
+        add(part(hairM, 0.2, 0.36, 0.86, 0, 3.02, -0.02));
+        break;
+      case 'headband':
+        add(part(hairM, 0.9, 0.16, 0.88, 0, 2.93, -0.02), part(accent, 0.88, 0.1, 0.84, 0, 2.76, 0), part(accent, 0.1, 0.24, 0.06, -0.2, 2.62, -0.44));
+        break;
+      case 'ninja':
+        add(part(this.mat(0xe03b3b), 0.88, 0.1, 0.84, 0, 2.76, 0), part(this.mat(0xe03b3b), 0.08, 0.32, 0.06, 0.18, 2.6, -0.45), part(this.mat(0xe03b3b), 0.08, 0.28, 0.06, 0.06, 2.6, -0.45));
+        break;
+      case 'astronaut': {
+        const glass = new THREE.MeshLambertMaterial({ color: 0x2b4b7a, transparent: true, opacity: 0.55 });
+        this.mats.push(glass);
+        add(part(this.mat(0xf1f4f8), 1.04, 1.02, 1.0, 0, 2.5, -0.02), part(glass, 0.8, 0.5, 0.05, 0, 2.5, 0.5, false));
+        add(part(this.mat(0xff8a1f), 0.1, 0.1, 0.1, 0.4, 3.0, 0));
+        break;
+      }
+      case 'pirate':
+        add(part(dark, 1.2, 0.12, 0.9, 0, 2.88, 0), part(dark, 0.8, 0.34, 0.7, 0, 3.08, 0), part(white, 0.14, 0.14, 0.03, 0, 3.08, 0.36, false));
+        break;
+      case 'robot':
+        add(part(this.mat(0x5d6a86), 0.06, 0.4, 0.06, 0, 3.05, 0), part(this.mat(0xef4444), 0.14, 0.14, 0.14, 0, 3.28, 0));
+        add(part(this.mat(0x5d6a86), 0.1, 0.24, 0.24, -0.46, 2.46, 0), part(this.mat(0x5d6a86), 0.1, 0.24, 0.24, 0.46, 2.46, 0));
+        break;
+      case 'chef':
+        add(part(white, 0.9, 0.16, 0.88, 0, 2.92, 0), part(white, 0.72, 0.5, 0.7, 0, 3.24, 0), part(white, 0.86, 0.14, 0.84, 0, 3.5, 0));
+        break;
+      case 'knight':
+        add(part(this.mat(0xc9d1de), 0.96, 0.96, 0.96, 0, 2.5, -0.02), part(dark, 0.6, 0.08, 0.03, 0, 2.55, 0.5, false), part(this.mat(0xe03b3b), 0.14, 0.4, 0.6, 0, 3.12, -0.1));
+        break;
+      default:
+        break;
+    }
+
+    // ---- accessories
+    if (look.accessory === 'backpack') {
+      add(part(look.hat === 'astronaut' ? this.mat(0xc9d1de) : gear, 0.8, 0.8, 0.34, 0, 1.6, -0.46), part(dark, 0.6, 0.12, 0.36, 0, 1.3, -0.47, false));
+    } else if (look.accessory === 'scarf') {
+      add(part(accent, 0.96, 0.18, 0.66, 0, 2.06, 0), part(accent, 0.18, 0.4, 0.08, 0.24, 1.86, 0.32));
+    } else if (look.accessory === 'cape') {
+      add(part(this.mat(look.torso !== undefined ? teamColor : team.clone().multiplyScalar(0.75).getHex()), 1.02, 1.3, 0.08, 0, 1.4, -0.34));
     }
 
     for (const [arm, x, rz] of [[this.armR, 0.72, 0], [this.armL, -0.72, -0.45]] as const) {
       arm.position.set(x, 1.95, 0);
       arm.add(part(shirt, 0.4, 0.42, 0.4, 0, -0.2, 0));
-      arm.add(part(skin, 0.36, 0.56, 0.36, 0, -0.66, 0));
+      arm.add(part(look.hat === 'robot' || look.hat === 'knight' ? shirt : skin, 0.36, 0.56, 0.36, 0, -0.66, 0));
       arm.rotation.set(-Math.PI / 2, 0, rz);
     }
 
     this.gun.position.set(0.4, 1.95, 1);
     this.setWeapon(weapon);
 
-    this.body.add(this.legL, this.legR, torso, stripe, belt, buckle, head, face, ...hats, this.armL, this.armR, this.gun);
+    this.body.add(this.legL, this.legR, torso, stripe, belt, buckle, head, ...extras, this.armL, this.armR, this.gun);
     this.root.add(this.body);
     this.root.scale.setScalar(MODEL_SCALE * scale);
   }
@@ -230,9 +319,9 @@ export class Actor {
   readonly hpBar: HpBar;
   brain: BotBrain | null = null;
 
-  constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1) {
+  constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1, look?: Look) {
     this.weapon = new WeaponState(weapon, weaponLevel);
-    this.model = new CharacterModel(TEAM_COLORS[team], weapon);
+    this.model = new CharacterModel(TEAM_COLORS[team], weapon, look ?? randomLook());
     this.hpBar = new HpBar(TEAM_COLORS[team]);
   }
 }

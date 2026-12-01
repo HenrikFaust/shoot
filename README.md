@@ -25,11 +25,11 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 - **Kampagne „Operation Blockfall“:** 8 Story-Missionen mit Aufgaben, Geld, Sternen und Upgrades
 - **Modi:** Team-Deathmatch, Flaggenangriff, Zonenkontrolle, Waffenleiter, Letzter Block, Schießstand
 - **Maps:** Dune, Cargo, Palermo
+- **Kleiderschrank:** Kopfbedeckung, Gesicht, Hautfarbe, Haarfarbe, Zubehör, Hose frei wählbar. Kostüme (Ninja, Pirat, Koch, Roboter, Astronaut, Ritter) mit Kampagnen-Sternen
 
 ## Fahrplan
 
-1. Skins und Kleiderschrank
-2. Modi Sabotage, Goldrausch, Boden ist Lava
+1. Modi Sabotage, Goldrausch, Boden ist Lava
 3. Maps als 3D-Inseln
 4. Third-Person-Kamera als Option
 5. PWA und App Store (Capacitor)

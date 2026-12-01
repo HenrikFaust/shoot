@@ -13,6 +13,7 @@ import { WEAPONS, levelStats, weaponById } from './game/weapons';
 import { MAPS, mapById } from './game/maps';
 import { MODES } from './game/modes';
 import { loadSave, rankInfo, writeSave } from './save';
+import { ACCESSORIES, COSTUMES, FACES, HAIR_COLORS, HATS, Look, PANTS_COLORS, SKIN_TONES } from './game/looks';
 import {
   CAMPAIGN_INTRO, CAMPAIGN_TITLE, HP_PER_LEVEL, MAX_LEVEL, MISSIONS, Mission, SPEED_PER_LEVEL, WEAPON_PRICES,
   applyOutcome, missionOutcome, missionUnlocked, starTexts, upgradeCost, weaponUpgradeCost,
@@ -47,6 +48,7 @@ const menu = new MenuScene();
 const save = loadSave();
 const camp = save.campaign;
 const settings = save.settings;
+menu.setHeroLook(save.look);
 
 let game: Game | null = null;
 let screen: Screen = 'home';
@@ -88,7 +90,7 @@ function go(to: Screen) {
   for (const p of PANES) $(`pane-${p}`).classList.toggle('hidden', p !== to);
   document.querySelectorAll<HTMLElement>('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === to));
   for (const m of MODALS) $(m).classList.add('hidden');
-  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : 'lobby', weaponId);
+  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : to === 'skins' ? 'wardrobe' : 'lobby', weaponId);
   menu.hovered = null;
   menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
   sfx.music.play('menu');
@@ -96,6 +98,7 @@ function go(to: Screen) {
   if (to === 'home') renderPlay();
   if (to === 'campaign') renderCampaign();
   if (to === 'armory') renderArmory();
+  if (to === 'skins') renderWardrobe();
   if (to === 'weaponPage') renderWeaponPage();
 }
 
@@ -258,6 +261,116 @@ function renderArmory() {
   $('armoryHint').textContent = armoryCtx === 'quick' ? 'Alle Waffen frei · tippe eine an' : 'Kaufen und verbessern mit Missionsgeld';
   renderArmoryLabels(true);
 }
+
+// ---------------------------------------------------------------- wardrobe
+
+type WardCat = 'costume' | 'hat' | 'face' | 'skin' | 'hatColor' | 'accessory' | 'pants';
+const WARD_CATS: { id: WardCat; name: string }[] = [
+  { id: 'costume', name: 'Kostüm' }, { id: 'hat', name: 'Kopf' }, { id: 'face', name: 'Gesicht' },
+  { id: 'skin', name: 'Haut' }, { id: 'hatColor', name: 'Haar & Mütze' }, { id: 'accessory', name: 'Zubehör' },
+  { id: 'pants', name: 'Hose' },
+];
+let wardCat: WardCat = 'costume';
+const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+const totalStars = () => Object.values(camp.stars).reduce((a, b) => a + b, 0);
+
+function setLook(patch: Partial<Look>) {
+  Object.assign(save.look, patch);
+  sfx.select();
+  persist();
+  menu.setHeroLook(save.look);
+  renderWardrobe();
+}
+
+function renderWardrobe() {
+  const stars = totalStars();
+  $('wardStars').textContent = `${stars} ★`;
+  const cats = $('wardCats');
+  cats.innerHTML = '';
+  for (const c of WARD_CATS) {
+    const b = document.createElement('button');
+    b.className = 'row-item' + (c.id === wardCat ? ' selected' : '');
+    b.innerHTML = `<span class="ri-name">${c.name}</span>`;
+    b.onclick = () => { sfx.select(); wardCat = c.id; renderWardrobe(); };
+    cats.appendChild(b);
+  }
+  $('wardCatName').textContent = WARD_CATS.find((c) => c.id === wardCat)!.name;
+  const box = $('wardOpts');
+  box.innerHTML = '';
+  const L = save.look;
+  const chip = (label: string, on: boolean, click: () => void, extra = '', locked = false) => {
+    const b = document.createElement('button');
+    b.className = 'opt' + (on ? ' selected' : '') + (locked ? ' locked' : '');
+    b.innerHTML = `<span>${esc(label)}</span>${extra}`;
+    if (!locked) b.onclick = click;
+    box.appendChild(b);
+  };
+  const swatch = (colors: number[], current: number, key: 'skin' | 'hatColor' | 'pants') => {
+    box.classList.add('swatches');
+    for (const c of colors) {
+      const b = document.createElement('button');
+      b.className = 'sw' + (c === current ? ' selected' : '');
+      b.style.background = c === 0 ? 'linear-gradient(135deg, #1e3a8a 50%, #7f1d1d 50%)' : hex(c);
+      b.title = c === 0 ? 'Teamfarbe' : '';
+      b.onclick = () => setLook({ [key]: c } as Partial<Look>);
+      box.appendChild(b);
+    }
+  };
+  box.classList.remove('swatches');
+  let hint = '';
+  switch (wardCat) {
+    case 'costume':
+      chip('Kein Kostüm', !L.costume, () => setLook({ costume: null }));
+      for (const c of COSTUMES) {
+        const open = stars >= c.stars;
+        chip(c.name, L.costume === c.id, () => setLook({ costume: c.id }), `<small>${open ? 'frei' : `🔒 ${c.stars} ★`}</small>`, !open);
+      }
+      hint = 'Kostüme schaltest du mit Sternen aus der Kampagne frei. Die Teamfarbe bleibt als Streifen sichtbar.';
+      break;
+    case 'hat':
+      for (const o of HATS) chip(o.name, L.hat === o.id, () => setLook({ hat: o.id }));
+      break;
+    case 'face':
+      for (const o of FACES) chip(o.name, L.face === o.id, () => setLook({ face: o.id }));
+      break;
+    case 'accessory':
+      for (const o of ACCESSORIES) chip(o.name, L.accessory === o.id, () => setLook({ accessory: o.id }));
+      break;
+    case 'skin':
+      swatch(SKIN_TONES, L.skin, 'skin');
+      break;
+    case 'hatColor':
+      swatch(HAIR_COLORS, L.hatColor, 'hatColor');
+      hint = 'Gilt für Haare, Mütze und Stirnband.';
+      break;
+    case 'pants':
+      swatch(PANTS_COLORS, L.pants, 'pants');
+      hint = 'Das geteilte Feld nimmt die dunkle Teamfarbe.';
+      break;
+  }
+  if (L.costume && wardCat !== 'costume' && wardCat !== 'hatColor') hint = 'Du trägst gerade ein Kostüm, das Kopf und Gesicht überdeckt. Unter „Kostüm“ kannst du es ablegen.';
+  $('wardHint').textContent = hint;
+}
+
+$('wardRandom').addEventListener('click', () => {
+  const pick = <T,>(a: readonly T[]) => a[(Math.random() * a.length) | 0];
+  const open = COSTUMES.filter((c) => totalStars() >= c.stars);
+  setLook({
+    hat: pick(HATS).id, face: pick(FACES).id, accessory: pick(ACCESSORIES).id,
+    skin: pick(SKIN_TONES), hatColor: pick(HAIR_COLORS), pants: pick(PANTS_COLORS),
+    costume: open.length && Math.random() < 0.3 ? pick(open).id : null,
+  });
+});
+
+// drag to turn the character in the wardrobe
+let dragX: number | null = null;
+canvas.addEventListener('pointerdown', (e) => { if (!game && screen === 'skins') dragX = e.clientX; });
+window.addEventListener('pointermove', (e) => {
+  if (dragX === null) return;
+  menu.heroSpin += (e.clientX - dragX) * 0.01;
+  dragX = e.clientX;
+});
+window.addEventListener('pointerup', () => (dragX = null));
 
 // ---------------------------------------------------------------- settings
 
@@ -473,7 +586,7 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
   lastMatch = { opts, mission, returnTo };
-  game = new Game(renderer, input, hud, sfx, { ...opts, settings }, onEnd);
+  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look }, onEnd);
   sfx.music.play(opts.mode === 'range' ? 'off' : 'battle');
   resize();
 }

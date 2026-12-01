@@ -3,6 +3,7 @@ import type { Actor } from '../actor';
 import type { Game } from '../Game';
 import type { Pickup } from '../pickups';
 import { weaponById } from '../weapons';
+import { randomLook } from '../looks';
 
 export interface ModeInfo {
   id: string;
@@ -493,7 +494,7 @@ class MissionMode implements GameMode {
     }
     if (this.spec.boss) {
       const pos = baseOf(g, 1);
-      this.boss = g.spawnBot(1, pos, this.spec.boss.weapon, { hp: this.spec.boss.hp, scale: 1.45, name: 'Boss Klotzkopf' });
+      this.boss = g.spawnBot(1, pos, this.spec.boss.weapon, { hp: this.spec.boss.hp, scale: 1.45, name: 'Boss Klotzkopf', look: { ...randomLook(), costume: 'pirate' } });
       this.posts.set(this.boss, pos);
     }
     const spaced = (min: number, filter: (p: THREE.Vector3) => boolean) =>

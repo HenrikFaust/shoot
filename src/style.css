@@ -969,3 +969,24 @@ body.touch.has-minimap #killfeed { top: calc(104px + var(--safe-t)); }
 .soonline { margin-top: 8px; font-size: 14px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--soft); text-shadow: 0 1px 0 rgba(255,255,255,0.8); }
 .infocard .btn-primary { width: 100%; }
 #pane-home .row-item { font-size: 20px; padding-top: 6px; padding-bottom: 6px; }
+
+/* wardrobe */
+.briefcard.ward { bottom: auto; max-height: calc(100% - 52px - var(--safe-b)); }
+.optgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 10px; }
+.optgrid.swatches { grid-template-columns: repeat(5, 1fr); }
+.opt {
+  display: flex; flex-direction: column; align-items: flex-start; padding: 10px 12px; text-align: left;
+  color: var(--ink); background: #f1f4f8; border-left: 4px solid transparent;
+  font-size: 19px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+}
+.opt small { font-size: 13px; color: var(--soft); letter-spacing: 0.5px; }
+.opt:hover { background: #fff; }
+.opt.selected { background: #fff; border-left-color: var(--acc); box-shadow: 0 0 0 1px var(--line); }
+.opt.locked { opacity: 0.5; cursor: default; }
+.sw { aspect-ratio: 1; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+.sw.selected { box-shadow: 0 0 0 3px var(--acc); }
+.drag-hint {
+  position: absolute; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%);
+  padding: 4px 12px; background: rgba(255, 255, 255, 0.8); color: var(--soft);
+  font-size: 14px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; pointer-events: none;
+}

@@ -17,6 +17,8 @@ export interface QuickSave {
   weapon: string;
 }
 
+import { DEFAULT_LOOK, Look } from './game/looks';
+
 export interface Settings {
   music: number;
   sfx: number;
@@ -32,6 +34,7 @@ export interface SaveData {
   campaign: CampaignSave;
   quick: QuickSave;
   settings: Settings;
+  look: Look;
 }
 
 const KEY = 'shooters.save.v2';
@@ -45,6 +48,7 @@ const defaults = (): SaveData => ({
   },
   quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
   settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1 },
+  look: { ...DEFAULT_LOOK },
 });
 
 export function loadSave(): SaveData {
@@ -57,6 +61,7 @@ export function loadSave(): SaveData {
         campaign: { ...d.campaign, ...p.campaign, weapons: { ...d.campaign.weapons, ...p.campaign?.weapons } },
         quick: { ...d.quick, ...p.quick },
         settings: { ...d.settings, ...p.settings },
+        look: { ...d.look, ...p.look },
       };
     }
   } catch {
