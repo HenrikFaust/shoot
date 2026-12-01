@@ -135,4 +135,30 @@ export const MAPS: MapDef[] = [
   },
 ];
 
-export const mapById = (id: string): MapDef => MAPS.find((m) => m.id === id) ?? MAPS[0];
+/** Small test range for trying out weapons (not in the map list). */
+export const RANGE_MAP: MapDef = {
+  id: 'range',
+  name: 'Schießstand',
+  desc: 'Probeschießen',
+  preview: 'linear-gradient(135deg, #ff8a1f, #ffd23f)',
+  theme: {
+    sky: 0xbfe3ff, ground: 0x6cc24a, floorA: '#e9eef5', floorB: '#dde4ee',
+    wall: [0.07, 0.85, 0.6], crate: 0xc98a4b, tree: 'tree', containers: [0x3d8bff],
+  },
+  half: [
+    '##########',
+    '#........#',
+    '#.A......#',
+    '#........#',
+    '#.A...c...',
+    '#.........',
+    '#.A.......',
+    '#.........',
+    '#.A...c...',
+    '#........#',
+    '#.A......#',
+    '##########',
+  ],
+};
+
+export const mapById = (id: string): MapDef => (id === 'range' ? RANGE_MAP : MAPS.find((m) => m.id === id) ?? MAPS[0]);

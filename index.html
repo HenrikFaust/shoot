@@ -15,6 +15,7 @@
   <body>
     <div id="app">
       <canvas id="view"></canvas>
+      <div id="loading"><b>SHOOTERS SHOOT</b><div class="lbar"><div id="loadingBar"></div></div></div>
 
       <div id="hud" class="hidden">
         <div id="touch">
@@ -54,45 +55,34 @@
           </div>
         </div>
         <nav class="mainnav">
-          <button class="navbtn primary" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Story-Missionen · Geld · Upgrades</small></button>
-          <button class="navbtn" data-go="quick"><b>SCHNELLES SPIEL</b><small>5 gegen 5 · alle Modi und Waffen frei</small></button>
+          <button class="navbtn" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Story-Missionen · Geld · Upgrades</small></button>
         </nav>
+        <div class="playbox">
+          <button class="loadchip" data-go="armory" data-ctx="quick"><small>Deine Waffe</small><b id="homeWeapon"></b><i>✎</i></button>
+          <button class="playcard" data-go="quick">
+            <span class="pc-art" id="homeModeArt"></span>
+            <span class="pc-text"><small>Schnelles Spiel · 5 gegen 5</small><b id="homeMode"></b><em id="homeMap"></em></span>
+            <span class="pc-change">Ändern</span>
+          </button>
+          <button class="playbtn" id="homePlay">SPIELEN</button>
+        </div>
         <div class="version">v0.3 · Prototyp</div>
       </div>
 
-      <!-- Schnelles Spiel (Variante B: Modusliste · Map-Vorschau · Ausrüstung) -->
+      <!-- Schnelles Spiel: Playlist-Kacheln -->
       <div id="quick" class="screen">
         <div class="page wide">
           <header class="pagehead">
             <button class="back" data-go="home">‹</button>
-            <h1>SCHNELLES SPIEL</h1>
+            <h1>SPIELMODUS</h1>
             <span class="tag">5 gegen 5 · alles frei</span>
           </header>
-          <div class="qp">
-            <section class="qp-modes">
-              <h2>Modus</h2>
-              <div id="qModes"></div>
-            </section>
-            <section class="qp-map">
-              <div class="mapview">
-                <canvas id="qMapPreview" width="432" height="288"></canvas>
-                <div class="mapcap"><b id="qMapName"></b><small id="qMapDesc"></small></div>
-              </div>
-              <div class="mapchips" id="qMaps"></div>
-              <div class="modeinfo box"><b id="qModeName"></b><small id="qModeDesc"></small></div>
-            </section>
-            <section class="qp-load">
-              <h2>Ausrüstung</h2>
-              <div class="box loadout">
-                <small>Deine Waffe</small>
-                <b id="qLoadout">Sturmgewehr</b>
-                <div id="qWeaponStats"></div>
-                <button class="btn" data-go="armory">Waffe wechseln</button>
-              </div>
-              <h2>Gegner</h2>
-              <div class="seg" id="qDiffs"></div>
-              <button class="cta" id="quickStart">START</button>
-            </section>
+          <div class="tiles" id="qModes"></div>
+          <h2>Map</h2>
+          <div class="maptiles" id="qMaps"></div>
+          <div class="qfoot">
+            <div><h2>Gegner</h2><div class="seg" id="qDiffs"></div></div>
+            <button class="cta" id="quickDone">FERTIG</button>
           </div>
         </div>
       </div>
@@ -157,17 +147,22 @@
         <p class="hint floating-hint">Tippe eine Waffe an</p>
       </div>
 
-      <!-- Waffenseite -->
+      <!-- Waffenseite: Showroom-Karte -->
       <div id="weaponPage" class="overlay">
         <header class="pagehead floating">
           <button class="back" data-go="armory">‹</button>
         </header>
+        <div class="wcard">
+          <div class="wcard-top"><small id="wpClass"></small><h1 id="wpName"></h1></div>
+          <button class="warrow left" id="wpPrev" aria-label="Vorherige Waffe">‹</button>
+          <button class="warrow right" id="wpNext" aria-label="Nächste Waffe">›</button>
+          <div class="wcard-bottom"><div class="lvlboxes" id="wpLevels"></div><span id="wpLvlText"></span></div>
+        </div>
         <div class="wpanel">
-          <small class="kicker">Waffe</small>
-          <h1 id="wpName"></h1>
           <p id="wpDesc"></p>
           <div id="wpStats"></div>
           <div class="box" id="wpCampaign"></div>
+          <button class="btn range" id="wpRange">🎯 Probeschießen</button>
         </div>
       </div>
 

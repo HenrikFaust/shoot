@@ -571,11 +571,11 @@ export class Game {
   }
 
   /** Add a bot mid-match (mission guards, waves, bosses). */
-  spawnBot(team: 0 | 1, pos: THREE.Vector3, weaponId: string, o: { hp?: number; scale?: number; name?: string } = {}): Actor {
+  spawnBot(team: 0 | 1, pos: THREE.Vector3, weaponId: string, o: { hp?: number; scale?: number; name?: string; dummy?: boolean } = {}): Actor {
     const a = new Actor(o.name ?? BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0], team, false, weaponById(weaponId));
     if (o.scale) a.model.root.scale.setScalar(o.scale);
     a.maxHp = o.hp ?? 100;
-    a.brain = new BotBrain(a, this.difficulty);
+    if (!o.dummy) a.brain = new BotBrain(a, this.difficulty);
     this.actors.push(a);
     this.scene.add(a.model.root, a.hpBar.root);
     this.respawn(a, true);

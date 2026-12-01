@@ -2,11 +2,16 @@ import * as THREE from 'three';
 import { CharacterModel } from '../game/actor';
 import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
+import { modelSized } from '../game/assets';
 
 export type MenuView = 'lobby' | 'armory' | 'weapon';
 
 const ARMORY_X = 60;
 const VIEWER_X = 120;
+/** showroom background per weapon */
+export const WEAPON_COLORS: Record<string, number> = {
+  pistol: 0x8e5cff, smg: 0xff7a2f, rifle: 0x2f6fe4, shotgun: 0xf2a900, sniper: 0x1fa060,
+};
 
 interface Pose {
   pos: THREE.Vector3;
@@ -43,6 +48,9 @@ export class MenuScene {
   private rack: { id: string; group: THREE.Group; base: THREE.Vector3 }[] = [];
   private viewerHolder = new THREE.Group();
   private viewerId = '';
+  private viewerDecor = new THREE.Group();
+  private decorMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.22 });
+  private sky = new THREE.Color(0x9fd8ff);
   private camPos = new THREE.Vector3(-1, 2.3, 6.8);
   private camLook = new THREE.Vector3(-2, 1.7, 0);
   private t = 0;
@@ -116,9 +124,31 @@ export class MenuScene {
     barrel.castShadow = true;
     s.add(barrel);
     // trees and hills in the back
-    for (const [x, z, h] of [[-10, -14, 4], [-4, -16, 5], [5, -15, 4.5], [11, -12, 3.5], [-13, -6, 3.8], [14, -4, 4.2]]) {
-      s.add(boxMesh(0x8b5a2b, 0.6, h, 0.6, x, h / 2, z));
-      s.add(boxMesh(0x3fae49, 2.6, 2.2, 2.6, x, h + 0.8, z));
+    const trees = ['tree:oak', 'tree:default', 'tree:detailed'];
+    ([[-10, -14, 5], [-4, -16, 6], [5, -15, 5.5], [11, -12, 4.5], [-13, -6, 4.8], [14, -4, 5.2], [-8, -9, 4], [9, -8, 4.4]] as const).forEach(([x, z, h], i) => {
+      const t = modelSized(trees[i % trees.length], h);
+      if (t) {
+        t.position.set(x, 0, z);
+        t.rotation.y = i * 1.3;
+        s.add(t);
+      } else {
+        s.add(boxMesh(0x8b5a2b, 0.6, h, 0.6, x, h / 2, z));
+        s.add(boxMesh(0x3fae49, 2.6, 2.2, 2.6, x, h + 0.8, z));
+      }
+    });
+    ([['building:a', -16, -22, 12], ['building:c', 2, -24, 14], ['building:f', 17, -20, 11]] as const).forEach(([k, x, z, h]) => {
+      const b = modelSized(k, h);
+      if (b) {
+        b.position.set(x, 0, z);
+        s.add(b);
+      }
+    });
+    for (const [k, x, z, h] of [['bush:large', -5.5, 2, 1.4], ['bush:detailed', 5.5, 2.5, 1.2], ['rock:small', 4.6, 3.6, 0.6]] as const) {
+      const b = modelSized(k, h);
+      if (b) {
+        b.position.set(x, 0, z);
+        s.add(b);
+      }
     }
     s.add(boxMesh(0x7fcf6a, 50, 6, 4, 0, 1, -26));
     s.add(boxMesh(0x6cc45a, 30, 10, 4, -14, 2, -30));
@@ -190,26 +220,26 @@ export class MenuScene {
 
   private buildViewer(): void {
     const s = this.scene, X = VIEWER_X;
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0xf1f5fa }));
-    ped.position.set(X, 0.4, 0);
-    ped.receiveShadow = true;
-    s.add(ped);
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.97, 1.97, 0.1, 8), new THREE.MeshBasicMaterial({ color: 0xff9f1c }));
-    ring.position.set(X, 0.6, 0);
-    s.add(ring);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ color: 0xcfe3f5 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(X, 0, 0);
-    s.add(floor);
+    // showroom: no floor, just floating cubes in the weapon's colour
+    const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(cubeGeo, this.decorMat);
+      const sz = 0.4 + Math.random() * 1.4;
+      m.scale.setScalar(sz);
+      m.position.set(X - 9 + Math.random() * 18, -2 + Math.random() * 9, -9 - Math.random() * 6);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      m.userData.spin = (Math.random() - 0.5) * 0.6;
+      this.viewerDecor.add(m);
+    }
+    s.add(this.viewerDecor);
     this.viewerHolder.position.set(X, 2.4, 0);
     s.add(this.viewerHolder);
-    const spot = new THREE.SpotLight(0xffffff, 120, 25, 0.5, 0.5, 1.2);
-    spot.position.set(X + 2, 9, 5);
-    spot.target.position.set(X, 1.5, 0);
-    s.add(spot, spot.target);
-    const back = new THREE.PointLight(0xff9f1c, 30, 12);
-    back.position.set(X - 3, 3, -3);
-    s.add(back);
+    const key = new THREE.DirectionalLight(0xffffff, 2.4);
+    key.position.set(X + 4, 8, 8);
+    key.target.position.set(X, 2, 0);
+    const rim = new THREE.PointLight(0xffffff, 40, 14);
+    rim.position.set(X - 3, 4, -2);
+    s.add(key, key.target, rim);
   }
 
   setHeroWeapon(id: string): void {
@@ -220,12 +250,22 @@ export class MenuScene {
 
   setView(view: MenuView, weaponId?: string): void {
     this.view = view;
+    const bg = this.scene.background as THREE.Color;
+    if (view === 'weapon' && weaponId) {
+      bg.setHex(WEAPON_COLORS[weaponId] ?? 0x2f6fe4);
+      this.decorMat.color.copy(bg).lerp(new THREE.Color(0xffffff), 0.6);
+      (this.scene.fog as THREE.Fog).color.copy(bg);
+    } else {
+      bg.copy(this.sky);
+      (this.scene.fog as THREE.Fog).color.copy(this.sky);
+    }
     if (view === 'weapon' && weaponId && weaponId !== this.viewerId) {
       this.viewerId = weaponId;
       this.viewerHolder.clear();
       const gun = buildGun(weaponById(weaponId));
-      gun.scale.setScalar(3.6 / (gun.userData.length as number));
-      gun.position.z = 1.8;
+      const len = gun.userData.length as number;
+      gun.scale.setScalar(4.4 / len);
+      gun.position.z = 2.2;
       this.viewerHolder.add(gun);
     }
   }
@@ -237,12 +277,12 @@ export class MenuScene {
         return { pos: new THREE.Vector3(ARMORY_X, 4, narrow ? 19 : 11.5), look: new THREE.Vector3(ARMORY_X, 4.2, 0) };
       case 'weapon':
         return narrow
-          ? { pos: new THREE.Vector3(VIEWER_X, 4.2, 8), look: new THREE.Vector3(VIEWER_X, 0.6, 0) }
-          : { pos: new THREE.Vector3(VIEWER_X + 3.2, 3.6, 9.5), look: new THREE.Vector3(VIEWER_X + 2.8, 1.9, 0) };
+          ? { pos: new THREE.Vector3(VIEWER_X, 2.8, 11), look: new THREE.Vector3(VIEWER_X, 0.2, 0) }
+          : { pos: new THREE.Vector3(VIEWER_X + 2.9, 2.9, 9.5), look: new THREE.Vector3(VIEWER_X + 2.9, 2.3, 0) };
       default:
         return narrow
           ? { pos: new THREE.Vector3(1.4, 3.4, 12), look: new THREE.Vector3(0.2, 2.2, 0) }
-          : { pos: new THREE.Vector3(-1, 2.3, 6.8), look: new THREE.Vector3(-2.1, 1.7, 0) };
+          : { pos: new THREE.Vector3(0.3, 2.4, 7.6), look: new THREE.Vector3(0.1, 1.8, 0) };
     }
   }
 
@@ -275,6 +315,7 @@ export class MenuScene {
       r.group.rotation.z = hov ? Math.sin(this.t * 3) * 0.03 : 0;
     }
     this.viewerHolder.rotation.y += dt * 0.7;
+    for (const c of this.viewerDecor.children) c.rotation.y += (c.userData.spin as number) * dt;
     this.viewerHolder.position.y = 2.4 + Math.sin(this.t * 1.5) * 0.1;
   }
 

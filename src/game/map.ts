@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MapDef } from './maps';
+import { modelSized } from './assets';
 
 export const TILE = 2;
 const WALL_H = 2.2;
@@ -258,14 +259,19 @@ export class GameMap {
     inst(new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10), byType[4], 0.65,
       () => col.set(Math.random() < 0.5 ? 0xd64541 : 0x2e86de));
     inst(new THREE.CylinderGeometry(0.64, 0.64, 0.12, 10), byType[4], 1.0, () => col.set(0x2d3436));
-    // trees / palms: trunk + leaf blocks
-    inst(new THREE.BoxGeometry(0.45, 2.6, 0.45), byType[5], 1.3, () => col.set(0x8b5a2b));
-    if (th.tree === 'palm') {
-      inst(new THREE.BoxGeometry(2.6, 0.35, 0.9), byType[5], 2.7, () => col.set(0x4caf50));
-      inst(new THREE.BoxGeometry(0.9, 0.35, 2.6), byType[5], 2.75, () => col.set(0x43a047));
-    } else {
-      inst(new THREE.BoxGeometry(1.9, 1.6, 1.9), byType[5], 3.0, () => col.set(0x3f9b3f).offsetHSL(0, 0, Math.random() * 0.06));
+    // trees / palms: Kenney nature models, blocky fallback
+    const treeKeys = th.tree === 'palm' ? ['tree:palm', 'tree:palmShort'] : ['tree:default', 'tree:oak', 'tree:detailed'];
+    const fallback: number[] = [];
+    for (const i of byType[5]) {
+      const t = modelSized(treeKeys[i % treeKeys.length], th.tree === 'palm' ? 4.2 : 3.8);
+      if (!t) { fallback.push(i); continue; }
+      t.position.set((i % this.w + 0.5) * TILE, 0, (((i / this.w) | 0) + 0.5) * TILE);
+      t.rotation.y = (i * 1.7) % (Math.PI * 2);
+      scene.add(t);
     }
+    inst(new THREE.BoxGeometry(0.45, 2.6, 0.45), fallback, 1.3, () => col.set(0x8b5a2b));
+    inst(new THREE.BoxGeometry(1.9, 1.6, 1.9), fallback, 3.0, () => col.set(0x3f9b3f));
+    this.decorate(scene);
 
     const padGeo = new THREE.BoxGeometry(TILE * 0.9, 0.06, TILE * 0.9);
     [0x3b82f6, 0xef4444].forEach((color, team) => {
@@ -276,6 +282,37 @@ export class GameMap {
         scene.add(pad);
       }
     });
+  }
+
+  private decorate(scene: THREE.Scene): void {
+    const id = this.def.id;
+    if (id === 'sandsturm') {
+      scatter(this, scene, ['tree:palm', 'tree:palmShort', 'cactus', 'rock:a'], 46, 2.5, 5.5, [2, 12]);
+      scatter(this, scene, ['rock:b', 'rock:small'], 24, 0.8, 2.2, [1.5, 8]);
+    } else if (id === 'range') {
+      scatter(this, scene, ['bush:large', 'bush:detailed', 'tree:oak'], 18, 1.2, 3.5, [2, 7]);
+    } else if (id === 'hafen') {
+      scatter(this, scene, ['crate:blaster', 'crate:color'], 26, 1.2, 2.4, [1.5, 4]);
+    } else {
+      scatter(this, scene, ['tree:oak', 'tree:default', 'tree:detailed', 'bush:large'], 44, 2.5, 5, [2, 12]);
+      scatter(this, scene, ['building:a', 'building:c', 'building:f'], 10, 7, 11, [9, 16]);
+    }
+  }
+}
+
+/** Decoration outside the arena walls: gives depth without blocking play. */
+function scatter(m: GameMap, scene: THREE.Scene, keys: string[], count: number, minH: number, maxH: number, band: [number, number]) {
+  for (let n = 0; n < count; n++) {
+    const side = n % 4;
+    const t = Math.random();
+    const d = band[0] + Math.random() * (band[1] - band[0]);
+    const x = side === 0 ? -d : side === 1 ? m.worldW + d : t * m.worldW;
+    const z = side === 2 ? -d : side === 3 ? m.worldH + d : t * m.worldH;
+    const o = modelSized(keys[n % keys.length], minH + Math.random() * (maxH - minH));
+    if (!o) return;
+    o.position.set(x, 0, z);
+    o.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(o);
   }
 }
 

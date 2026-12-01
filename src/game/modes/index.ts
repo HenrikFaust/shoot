@@ -623,8 +623,71 @@ class MissionMode implements GameMode {
   }
 }
 
+// ------------------------------------------------------------------ Shooting range
+
+class ShootingRange implements GameMode {
+  readonly name = 'Schießstand';
+  readonly goalText = '';
+  readonly healthPairs = 0;
+  scores: [number, number] = [0, 0];
+  timeLeft = 0;
+  private hits = 0;
+  private dmg = 0;
+  private kills = 0;
+  private dummies: Actor[] = [];
+  private lastHp = new Map<Actor, number>();
+
+  init(g: Game): void {
+    g.map.spawns[1].forEach((p, i) => {
+      const a = g.spawnBot(1, p, 'pistol', { dummy: true, name: i % 2 ? 'Zielscheibe' : 'Dummy' });
+      a.facing = -Math.PI / 2;
+      this.dummies.push(a);
+      this.lastHp.set(a, a.hp);
+    });
+  }
+
+  onKill(_g: Game, by: Actor | null): void {
+    if (by?.isPlayer) this.kills++;
+  }
+
+  update(g: Game, dt: number): void {
+    this.timeLeft += dt;
+    this.dummies.forEach((a, i) => {
+      // every second target strafes so you can practise leading shots
+      a.move.set(0, i % 2 ? Math.sin(g.time * 1.4 + i) * 0.6 : 0);
+      a.facing = -Math.PI / 2;
+      const before = this.lastHp.get(a) ?? a.maxHp;
+      if (a.alive && a.hp < before) {
+        this.hits++;
+        this.dmg += before - a.hp;
+      }
+      if (!a.alive && before > 0) {
+        this.hits++;
+        this.dmg += before;
+      }
+      this.lastHp.set(a, a.alive ? a.hp : 0);
+      if (a.alive && before === 0) this.lastHp.set(a, a.hp);
+    });
+  }
+
+  readonly over = false;
+  winner(): -1 | 0 | 1 { return 0; }
+  botGoal(): THREE.Vector3 | null { return null; }
+  canRespawn(): boolean { return true; }
+
+  objectives(): ObjectiveLine[] {
+    return [
+      { text: 'Probeschießen · ❚❚ zum Beenden', done: false, active: true },
+      { text: `Treffer: ${this.hits}`, done: false, active: false },
+      { text: `Schaden: ${Math.round(this.dmg)}`, done: false, active: false },
+      { text: `Ausgeschaltet: ${this.kills}`, done: false, active: false },
+    ];
+  }
+}
+
 export function createMode(id: string, mission?: unknown): GameMode {
   switch (id) {
+    case 'range': return new ShootingRange();
     case 'flag': return new CaptureFlag();
     case 'zone': return new ZoneControl();
     case 'ladder': return new GunLadder();

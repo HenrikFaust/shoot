@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import type { WeaponDef } from './weapons';
+import { model } from './assets';
+
+/** Kenney blasters are modelled with the muzzle towards -z; flip so it points +z. */
+const GLB_YAW = Math.PI;
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const matCache = new Map<number, THREE.MeshLambertMaterial>();
@@ -101,6 +105,8 @@ function lighten(c: number, k: number): number {
  * gun extends towards -z; userData.length holds its total length.
  */
 export function buildGun(def: WeaponDef, castShadow = true): THREE.Group {
+  const glb = model(`gun:${def.id}`);
+  if (glb) return wrapGlb(glb);
   const g = new THREE.Group();
   const parts = (PARTS[def.id] ?? PARTS.rifle)(lighten(def.color, 0.15));
   for (const [c, sx, sy, sz, x, y, z, rx] of parts) {
@@ -118,6 +124,22 @@ export function buildGun(def: WeaponDef, castShadow = true): THREE.Group {
   inner.position.z = -bb.max.z;
   inner.position.y = -(bb.min.y + bb.max.y) / 2;
   g.add(inner);
+  g.userData.length = bb.max.z - bb.min.z;
+  return g;
+}
+
+/** Normalise a loaded blaster to the same contract as the blocky guns. */
+function wrapGlb(glb: THREE.Object3D): THREE.Group {
+  const turn = new THREE.Group();
+  turn.rotation.y = GLB_YAW;
+  turn.add(glb);
+  const holder = new THREE.Group();
+  holder.add(turn);
+  holder.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(holder);
+  turn.position.set(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, -bb.max.z);
+  const g = new THREE.Group();
+  g.add(holder);
   g.userData.length = bb.max.z - bb.min.z;
   return g;
 }

@@ -33,6 +33,10 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 4. Third-Person-Kamera als Option
 5. PWA und App Store (Capacitor)
 
+## 3D-Modelle
+
+Waffen, Bäume, Palmen, Felsen, Gebäude und Kisten stammen aus den Kenney-Paketen *Blaster Kit*, *Nature Kit*, *City Kit (Commercial)* und *Prototype Kit* (CC0, www.kenney.nl).
+
 ## Sounds
 
 Treffer, Explosionen, Schritte und Menü-Klicks stammen aus den Kenney-Paketen *Impact Sounds*, *Interface Sounds* und *Sci-fi Sounds* (CC0, www.kenney.nl). Schüsse werden im Browser erzeugt.
