@@ -1,39 +1,13 @@
 import * as THREE from 'three';
+import type { MapDef } from './maps';
 
 export const TILE = 2;
 const WALL_H = 2.2;
 const CRATE_H = 1.3;
+const CONTAINER_H = 2.5;
 
-/**
- * Left half of the arena. The right half is mirrored automatically
- * (A = blue spawn, B = red spawn, # = wall, c = crate).
- */
-const HALF = [
-  '##################',
-  '#A.......#........',
-  '#A.......#........',
-  '#..cc....#....c...',
-  '#........#........',
-  '#....#####....##..',
-  '#....#........#...',
-  '#.c..#....cc..#...',
-  '#.........cc......',
-  '###...............',
-  '#.......##....c...',
-  '#A......##........',
-  '#A......##........',
-  '#.......##....c...',
-  '###...............',
-  '#.........cc......',
-  '#.c..#....cc..#...',
-  '#....#........#...',
-  '#....#####....##..',
-  '#........#........',
-  '#..cc....#....c...',
-  '#A.......#........',
-  '#A.......#........',
-  '##################',
-];
+/** cell types: 0 empty, 1 wall, 2 crate, 3 container, 4 barrel, 5 tree */
+const CELL: Record<string, number> = { '#': 1, c: 2, k: 3, b: 4, p: 5 };
 
 export class GameMap {
   readonly w: number;
@@ -42,23 +16,27 @@ export class GameMap {
   private cells: Uint8Array;
   private open: number[] = [];
 
-  constructor() {
-    const rows = HALF.map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
+  constructor(readonly def: MapDef) {
+    const rows = def.half.map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
     this.h = rows.length;
     this.w = rows[0].length;
     this.cells = new Uint8Array(this.w * this.h);
     rows.forEach((row, z) => {
       [...row].forEach((ch, x) => {
         const i = z * this.w + x;
-        if (ch === '#') this.cells[i] = 1;
-        else if (ch === 'c') this.cells[i] = 2;
-        else {
+        const t = CELL[ch] ?? 0;
+        this.cells[i] = t;
+        if (t === 0) {
           this.open.push(i);
           if (ch === 'A') this.spawns[0].push(this.center(x, z));
           if (ch === 'B') this.spawns[1].push(this.center(x, z));
         }
       });
     });
+  }
+
+  get centerPoint(): THREE.Vector3 {
+    return new THREE.Vector3(this.worldW / 2, 0, this.worldH / 2);
   }
 
   get worldW(): number {
@@ -207,81 +185,90 @@ export class GameMap {
   }
 
   build(scene: THREE.Scene): void {
-    // surrounding grass
+    const th = this.def.theme;
     const outside = new THREE.Mesh(
       new THREE.PlaneGeometry(400, 400),
-      new THREE.MeshLambertMaterial({ color: 0x5f9e4f }),
+      new THREE.MeshLambertMaterial({ color: th.ground }),
     );
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(this.worldW / 2, -0.02, this.worldH / 2);
     outside.receiveShadow = true;
     scene.add(outside);
 
-    // tiled arena floor
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(this.worldW, this.worldH),
-      new THREE.MeshLambertMaterial({ map: makeFloorTexture(this.w, this.h) }),
+      new THREE.MeshLambertMaterial({ map: makeFloorTexture(this.w, this.h, th.floorA, th.floorB) }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(this.worldW / 2, 0, this.worldH / 2);
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const wallIdx: number[] = [];
-    const crateIdx: number[] = [];
-    this.cells.forEach((c, i) => {
-      if (c === 1) wallIdx.push(i);
-      else if (c === 2) crateIdx.push(i);
-    });
-
+    const byType: number[][] = [[], [], [], [], [], []];
+    this.cells.forEach((c, i) => byType[c].push(i));
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
-    const walls = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(TILE, WALL_H, TILE),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-      wallIdx.length,
-    );
-    wallIdx.forEach((i, n) => {
-      m.makeTranslation((i % this.w + 0.5) * TILE, WALL_H / 2, (((i / this.w) | 0) + 0.5) * TILE);
-      walls.setMatrixAt(n, m);
-      walls.setColorAt(n, col.setHSL(0.63, 0.18, 0.5 + Math.random() * 0.06));
-    });
-    walls.castShadow = walls.receiveShadow = true;
-    scene.add(walls);
+    const pos = (i: number, y: number) =>
+      m.makeTranslation((i % this.w + 0.5) * TILE, y, (((i / this.w) | 0) + 0.5) * TILE);
+    const inst = (geo: THREE.BufferGeometry, list: number[], y: number, color: (i: number) => THREE.Color) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
+      list.forEach((i, n) => {
+        im.setMatrixAt(n, pos(i, y));
+        im.setColorAt(n, color(i));
+      });
+      im.castShadow = im.receiveShadow = true;
+      scene.add(im);
+    };
+    const [wh, ws, wl] = th.wall;
+    inst(new THREE.BoxGeometry(TILE, WALL_H, TILE), byType[1], WALL_H / 2,
+      () => col.setHSL(wh, ws, wl + (Math.random() - 0.5) * 0.06));
+    // darker wall caps give the blocks a cartoon outline from above
+    inst(new THREE.BoxGeometry(TILE * 1.001, 0.12, TILE * 1.001), byType[1], WALL_H + 0.06,
+      () => col.setHSL(wh, ws, wl + 0.12));
+    inst(new THREE.BoxGeometry(TILE * 0.9, CRATE_H, TILE * 0.9), byType[2], CRATE_H / 2,
+      () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08));
+    inst(new THREE.BoxGeometry(TILE * 0.66, CRATE_H * 0.12, TILE * 0.92), byType[2], CRATE_H * 0.5,
+      () => col.set(th.crate).offsetHSL(0, 0, -0.12));
+    const contColor = (i: number) => {
+      const x = i % this.w, z = (i / this.w) | 0;
+      const k = (Math.floor(x / 3) * 7 + Math.floor(z / 2) * 3) % th.containers.length;
+      return col.set(th.containers[k]);
+    };
+    inst(new THREE.BoxGeometry(TILE, CONTAINER_H, TILE), byType[3], CONTAINER_H / 2, contColor);
+    inst(new THREE.BoxGeometry(TILE * 1.02, 0.25, TILE * 0.3), byType[3], CONTAINER_H * 0.75,
+      (i) => contColor(i).offsetHSL(0, 0, -0.15));
+    inst(new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10), byType[4], 0.65,
+      () => col.set(Math.random() < 0.5 ? 0xd64541 : 0x2e86de));
+    inst(new THREE.CylinderGeometry(0.64, 0.64, 0.12, 10), byType[4], 1.0, () => col.set(0x2d3436));
+    // trees / palms: trunk + leaf blocks
+    inst(new THREE.BoxGeometry(0.45, 2.6, 0.45), byType[5], 1.3, () => col.set(0x8b5a2b));
+    if (th.tree === 'palm') {
+      inst(new THREE.BoxGeometry(2.6, 0.35, 0.9), byType[5], 2.7, () => col.set(0x4caf50));
+      inst(new THREE.BoxGeometry(0.9, 0.35, 2.6), byType[5], 2.75, () => col.set(0x43a047));
+    } else {
+      inst(new THREE.BoxGeometry(1.9, 1.6, 1.9), byType[5], 3.0, () => col.set(0x3f9b3f).offsetHSL(0, 0, Math.random() * 0.06));
+    }
 
-    const crates = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(TILE * 0.92, CRATE_H, TILE * 0.92),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-      crateIdx.length,
-    );
-    crateIdx.forEach((i, n) => {
-      m.makeTranslation((i % this.w + 0.5) * TILE, CRATE_H / 2, (((i / this.w) | 0) + 0.5) * TILE);
-      crates.setMatrixAt(n, m);
-      crates.setColorAt(n, col.setHSL(0.08 + Math.random() * 0.02, 0.62, 0.5 + Math.random() * 0.06));
-    });
-    crates.castShadow = crates.receiveShadow = true;
-    scene.add(crates);
-
-    // spawn pads
     const padGeo = new THREE.BoxGeometry(TILE * 0.9, 0.06, TILE * 0.9);
     [0x3b82f6, 0xef4444].forEach((color, team) => {
       const mat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.55 });
-      for (const s of this.spawns[team]) {
+      for (const sp of this.spawns[team]) {
         const pad = new THREE.Mesh(padGeo, mat);
-        pad.position.set(s.x, 0.03, s.z);
+        pad.position.set(sp.x, 0.03, sp.z);
         scene.add(pad);
       }
     });
   }
 }
 
-function makeFloorTexture(w: number, h: number): THREE.Texture {
+function makeFloorTexture(w: number, h: number, a: string, b: string): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#c9ced9';
+  g.fillStyle = b;
   g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#bcc2cf';
+  g.fillStyle = a;
   g.fillRect(2, 2, 60, 60);
   g.fillStyle = 'rgba(255,255,255,0.35)';
   g.fillRect(2, 2, 60, 3);

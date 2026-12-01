@@ -6,13 +6,21 @@ import { Effects } from './effects';
 import { Input } from './input';
 import { Sfx } from './audio';
 import { Hud } from '../ui/hud';
-import { GameMode, TeamDeathmatch } from './modes/teamDeathmatch';
-import { WEAPONS, WeaponDef, weaponById } from './weapons';
+import { GameMode, createMode } from './modes';
+import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
+import { mapById } from './maps';
 
 export interface MatchOptions {
   mode: string;
+  map: string;
   difficulty: string;
   weapon: string;
+  /** campaign upgrades; quick play uses the defaults */
+  weaponLevel?: number;
+  maxHp?: number;
+  speedMul?: number;
+  /** show money popups (campaign only) */
+  campaign?: boolean;
 }
 
 export interface MatchResult {
@@ -20,14 +28,14 @@ export interface MatchResult {
   scores: [number, number];
   kills: number;
   deaths: number;
-  coins: number;
-  xp: number;
+  /** money picked up from kills (campaign only) */
+  money: number;
 }
 
 const BASE_SPEED = 7;
 const TEAM_SIZE = 5;
 const RESPAWN_TIME = 3;
-const COINS_PER_KILL = 10;
+export const MONEY_PER_KILL = 10;
 const BOT_NAMES = [
   'Blocki', 'Pixel', 'Klotz', 'Voxel', 'Brick', 'Byte', 'Kiesel', 'Ziegel', 'Zappi', 'Cubo',
   'Noob42', 'Tetra', 'Bolzen', 'Krümel', 'Turbo', 'Wumms', 'Kante', 'Quader',
@@ -57,10 +65,10 @@ function shuffle<T>(a: T[]): T[] {
 export class Game {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.5, 250);
-  readonly map = new GameMap();
+  readonly map: GameMap;
   readonly actors: Actor[] = [];
   readonly player: Actor;
-  readonly mode: GameMode = new TeamDeathmatch();
+  readonly mode: GameMode;
   time = 0;
   paused = false;
 
@@ -75,7 +83,9 @@ export class Game {
   private timeScale = 1;
   private endTimer = -1;
   private finished = false;
-  private coins = 0;
+  private money = 0;
+  private campaign: boolean;
+  private envHurtAt = 0;
   private camTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GUN_Y);
@@ -91,6 +101,9 @@ export class Game {
     private onEnd: (r: MatchResult) => void,
   ) {
     this.difficulty = DIFFICULTIES.find((d) => d.id === opts.difficulty) ?? DIFFICULTIES[1];
+    this.campaign = !!opts.campaign;
+    this.map = new GameMap(mapById(opts.map));
+    this.mode = createMode(opts.mode);
     this.setupScene();
     this.fx = new Effects(this.scene);
 
@@ -99,14 +112,20 @@ export class Game {
       for (let i = 0; i < TEAM_SIZE; i++) {
         const isPlayer = team === 0 && i === 0;
         const def = isPlayer ? weaponById(opts.weapon) : WEAPONS[(Math.random() * WEAPONS.length) | 0];
-        const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def);
-        if (!isPlayer) a.brain = new BotBrain(a, this.difficulty);
+        const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1);
+        if (isPlayer) {
+          a.maxHp = opts.maxHp ?? 100;
+          a.speedMul = opts.speedMul ?? 1;
+        } else {
+          a.brain = new BotBrain(a, this.difficulty);
+        }
         this.actors.push(a);
         this.scene.add(a.model.root, a.hpBar.root);
       }
     }
     this.player = this.actors[0];
     for (const a of this.actors) this.respawn(a, true);
+    this.mode.init(this);
 
     this.playerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 0.95, 32),
@@ -123,8 +142,9 @@ export class Game {
 
   private setupScene(): void {
     const s = this.scene;
-    s.background = new THREE.Color(0x8ec5ff);
-    s.fog = new THREE.Fog(0x8ec5ff, 45, 110);
+    const sky = this.map.def.theme.sky;
+    s.background = new THREE.Color(sky);
+    s.fog = new THREE.Fog(sky, 45, 110);
     s.add(new THREE.HemisphereLight(0xe6f2ff, 0x55606f, 1.4));
     const sun = new THREE.DirectionalLight(0xffffff, 1.9);
     const cx = this.map.worldW / 2, cz = this.map.worldH / 2;
@@ -173,7 +193,7 @@ export class Game {
     this.playerRing.position.set(p.pos.x, 0.05, p.pos.z);
 
     if (this.endTimer < 0) {
-      this.mode.update(dt);
+      this.mode.update(this, dt);
       if (this.mode.over) this.startEnding();
     } else {
       this.timeScale = Math.min(1, this.timeScale + dtReal * 0.5);
@@ -251,6 +271,8 @@ export class Game {
 
   /** Where bots wander when they see nobody. */
   pickBotGoal(a: Actor): THREE.Vector3 {
+    const fromMode = this.mode.botGoal(this, a);
+    if (fromMode) return fromMode;
     const w = this.map.worldW;
     if (Math.random() < 0.7) {
       return this.map.randomOpen((p) => (a.team === 0 ? p.x > w * 0.4 : p.x < w * 0.6));
@@ -263,13 +285,13 @@ export class Game {
   private updateActor(a: Actor, dt: number, now: number): void {
     if (a.weapon.update(now) && a.isPlayer) this.sfx.reloadDone();
     if (!a.alive) {
-      if (now >= a.respawnAt && this.endTimer < 0) this.respawn(a, false);
+      if (this.mode.respawns && now >= a.respawnAt && this.endTimer < 0) this.respawn(a, false);
       return;
     }
     if (a.brain) a.brain.update(dt, now, this);
 
     const w = a.weapon;
-    const speed = BASE_SPEED * (a.brain ? a.brain.d.speedMul : 1) * w.def.moveMul * (w.isReloading() ? 0.85 : 1);
+    const speed = BASE_SPEED * a.speedMul * (a.brain ? a.brain.d.speedMul : 1) * w.def.moveMul * (w.isReloading() ? 0.85 : 1);
     let mx = a.move.x, mz = a.move.y;
     const l = Math.hypot(mx, mz);
     if (l > 1) {
@@ -333,7 +355,7 @@ export class Game {
     }
     a.pos.set(best.x + (Math.random() - 0.5) * 1.2, 0, best.z + (Math.random() - 0.5) * 1.2);
     a.vel.set(0, 0, 0);
-    a.hp = 100;
+    a.hp = a.maxHp;
     a.alive = true;
     a.invulnUntil = initial ? 0 : this.time + 1.5;
     a.weapon.refill();
@@ -363,7 +385,7 @@ export class Game {
     const moving = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
     const spread = def.spread * (1 + moving * 0.6);
     for (let i = 0; i < def.pellets; i++) {
-      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def);
+      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul);
     }
     this.fx.muzzle(mx, GUN_Y, mz, f, def.color);
     a.model.kick();
@@ -376,7 +398,7 @@ export class Game {
     return d < 1 ? 1 : Math.max(0, 1 - d / 34) * 0.55;
   }
 
-  private spawnProjectile(owner: Actor, x: number, z: number, ang: number, def: WeaponDef): void {
+  private spawnProjectile(owner: Actor, x: number, z: number, ang: number, def: WeaponDef, damage: number): void {
     const mesh = this.projPool.pop() ?? new THREE.Mesh(this.projGeo);
     let mat = this.projMats.get(def.color);
     if (!mat) {
@@ -390,7 +412,7 @@ export class Game {
     if (!mesh.parent) this.scene.add(mesh);
     this.projectiles.push({
       mesh, x, z, dx: Math.sin(ang), dz: Math.cos(ang), speed: def.speed, life: def.range,
-      owner, damage: def.damage, color: def.color,
+      owner, damage, color: def.color,
     });
   }
 
@@ -434,6 +456,30 @@ export class Game {
     }
   }
 
+  /** Damage from the environment (shrinking zone etc.). */
+  envDamage(v: Actor, amount: number): void {
+    if (!v.alive) return;
+    v.hp -= amount;
+    if (v.isPlayer && this.time > this.envHurtAt) {
+      this.envHurtAt = this.time + 0.6;
+      this.hud.hurt();
+      this.sfx.hurt();
+    }
+    if (v.hp <= 0) this.kill(v, null);
+  }
+
+  /** Swap a character's weapon (used by game modes). */
+  setWeapon(a: Actor, def: WeaponDef): void {
+    a.weapon = new WeaponState(def, a.isPlayer ? a.weapon.level : 1);
+    a.model.setWeapon(def);
+    if (a.isPlayer) this.hud.setWeapon(def.name);
+  }
+
+  announce(title: string, sub: string): void {
+    this.hud.banner(title, sub, 1.6);
+    this.sfx.kill();
+  }
+
   private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number): void {
     if (!v.alive || this.time < v.invulnUntil) return;
     v.hp -= amount;
@@ -454,7 +500,7 @@ export class Game {
     if (v.hp <= 0) this.kill(v, by);
   }
 
-  private kill(v: Actor, by: Actor): void {
+  private kill(v: Actor, by: Actor | null): void {
     v.alive = false;
     v.hp = 0;
     v.deaths++;
@@ -462,12 +508,14 @@ export class Game {
     v.model.root.visible = false;
     this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
     this.sfx.death(this.volumeAt(v.pos));
-    by.kills++;
-    if (this.endTimer < 0) this.mode.onKill(by, v);
-    this.hud.killfeed(by, v, by.weapon.def.name);
-    if (by.isPlayer) {
-      this.coins += COINS_PER_KILL;
-      this.hud.popup(v.pos, `+${COINS_PER_KILL} 🪙`);
+    if (by) by.kills++;
+    if (this.endTimer < 0) this.mode.onKill(this, by, v);
+    this.hud.killfeed(by, v, by ? by.weapon.def.name : 'Zone');
+    if (by?.isPlayer) {
+      if (this.campaign) {
+        this.money += MONEY_PER_KILL;
+        this.hud.popup(v.pos, `+${MONEY_PER_KILL} $`);
+      }
       this.sfx.kill();
       this.shake = Math.min(1.2, this.shake + 0.25);
     }
@@ -499,8 +547,7 @@ export class Game {
       scores: [...this.mode.scores] as [number, number],
       kills: p.kills,
       deaths: p.deaths,
-      coins: this.coins + (w === 0 ? 100 : w === -1 ? 50 : 25),
-      xp: p.kills * 20 + (w === 0 ? 150 : 50),
+      money: this.money,
     });
   }
 
@@ -508,17 +555,18 @@ export class Game {
     const p = this.player, w = p.weapon;
     this.hud.setScores(this.mode.scores, this.mode.goalText);
     this.hud.setTimer(this.mode.timeLeft);
-    this.hud.setHp(p.hp);
-    this.hud.setAmmo(w.ammo, w.def.mag, w.isReloading() ? w.reloadProgress(now) : -1);
+    this.hud.setHp(p.hp, p.maxHp);
+    this.hud.setAmmo(w.ammo, w.mag, w.isReloading() ? w.reloadProgress(now) : -1);
     if (!p.alive && this.endTimer < 0) {
-      this.hud.status('Ausgeschaltet', `Zurück in ${Math.ceil(p.respawnAt - now)}…`);
+      this.hud.status('Ausgeschaltet', this.mode.respawns ? `Zurück in ${Math.ceil(p.respawnAt - now)}…` : 'Du schaust deinem Team zu');
     } else {
       this.hud.status('', '');
     }
   }
 
   private updateCamera(dt: number): void {
-    const p = this.player;
+    let p = this.player;
+    if (!p.alive && !this.mode.respawns) p = this.actors.find((a) => a.alive && a.team === 0) ?? p;
     const lead = this.input.isTouch ? 1.5 : 3;
     const tx = p.pos.x + Math.sin(p.facing) * lead;
     const tz = p.pos.z + Math.cos(p.facing) * lead;

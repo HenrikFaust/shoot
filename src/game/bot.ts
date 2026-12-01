@@ -137,7 +137,7 @@ export class BotBrain {
       } else {
         this.goal = null;
       }
-      if (w.ammo < w.def.mag * 0.5) a.wantReload = true;
+      if (w.ammo < w.mag * 0.5) a.wantReload = true;
     }
 
     // unstick: if we barely moved while trying to, pick a new plan

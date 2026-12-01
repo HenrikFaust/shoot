@@ -1,4 +1,4 @@
-# SHOOT
+# SHOOTERS SHOOT
 
 Blocky Top-Down-Shooter gegen Bots, läuft im Browser und auf dem Handy.
 
@@ -16,23 +16,23 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 - **PC:** WASD laufen · Maus zielen · Linksklick schießen · R nachladen · Esc Pause
 - **Handy:** linker Daumen laufen · rechter Daumen zielen und schießen · kurz rechts tippen = Auto-Schuss auf den nächsten Gegner
 
-## Stand (v0.1)
+## Stand (v0.2)
 
-- Team-Deathmatch 5 gegen 5 (du + 4 Bots gegen 5 Bots), erstes Team mit 30 Kills
-- 4 Bot-Stufen: Leicht, Normal, Schwer, Elite
-- 5 Waffen: Pistole, MP, Sturmgewehr, Schrotflinte, Scharfschütze
-- Münzen und XP werden lokal gespeichert
+- **Hauptmenü** als 3D-Lobby mit deinem Soldaten
+- **Kampagne:** 8 Missionen mit je 3 Sternen, Geld, Rang, Upgrades (Leben, Tempo, Waffenlevel), Waffen kaufen
+- **Schnelles Spiel:** alle Modi, Maps und Waffen sofort frei, ohne Leveln
+- **Waffenkammer:** Waffen hängen an der Wand, jede hat eine eigene Detailseite
+- **Modi:** Team-Deathmatch, Zonenkontrolle, Waffenleiter, Letzter Block
+- **Maps:** Sandsturm, Hafenbecken, Altstadt
+- 4 Bot-Stufen, 5 Waffen
 
 ## Fahrplan
 
-1. ~~Prototyp: Arena, Bewegung, Schießen, Bots, Team-Deathmatch~~
-2. Game Feel verfeinern (Sounds, Treffer, Kamera)
-3. Sabotage-Modus (Bombe, Runden, Kaufphase)
-4. Fortschritt: Shop, Waffen freischalten, Waffenlevel, Skins
-5. Weitere Modi: Flaggenangriff, Goldrausch, Zonenkontrolle, Letzter Block, Waffenleiter, Boden ist Lava
-6. Kampagne mit Missionen und 3D-Basis im Menü
-7. Third-Person-Kamera als Option
-8. PWA und App Store (Capacitor)
+1. Modi Sabotage, Flaggenangriff, Goldrausch, Boden ist Lava
+2. Skins und Figuren-Editor
+3. Mehr Missionen und Maps
+4. Third-Person-Kamera als Option
+5. PWA und App Store (Capacitor)
 
 ## Technik
 

@@ -84,14 +84,15 @@ export class Hud {
     this.timer.classList.toggle('urgent', s <= 30);
   }
 
-  setHp(hp: number): void {
+  setHp(hp: number, max: number): void {
     const v = Math.max(0, Math.ceil(hp));
+    const pct = (v / max) * 100;
     if (this.last.hp !== String(v)) {
-      this.hpFill.style.width = `${v}%`;
+      this.hpFill.style.width = `${pct}%`;
       this.text(this.hpText, 'hp', String(v));
-      this.hpFill.classList.toggle('low', v <= 35);
+      this.hpFill.classList.toggle('low', pct <= 35);
     }
-    this.lowHp = v > 0 && v <= 35;
+    this.lowHp = v > 0 && pct <= 35;
   }
 
   setWeapon(name: string): void {
@@ -105,12 +106,12 @@ export class Hud {
     this.reloadBar.style.width = reload >= 0 ? `${reload * 100}%` : '0%';
   }
 
-  killfeed(by: Actor, victim: Actor, weapon: string): void {
+  killfeed(by: Actor | null, victim: Actor, weapon: string): void {
     const row = document.createElement('div');
-    row.className = 'kf' + (by.isPlayer || victim.isPlayer ? ' mine' : '');
+    row.className = 'kf' + (by?.isPlayer || victim.isPlayer ? ' mine' : '');
     const k = document.createElement('b');
-    k.textContent = by.name;
-    k.style.color = TEAM_CSS[by.team];
+    k.textContent = by ? by.name : '☠';
+    k.style.color = by ? TEAM_CSS[by.team] : '#ffd23f';
     const w = document.createElement('span');
     w.textContent = ` ${weapon} `;
     const vi = document.createElement('b');

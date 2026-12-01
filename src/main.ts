@@ -1,25 +1,26 @@
 import './style.css';
 import * as THREE from 'three';
-import { Game, MatchResult } from './game/Game';
+import { Game, MatchOptions, MatchResult } from './game/Game';
 import { Input } from './game/input';
 import { Sfx } from './game/audio';
 import { Hud } from './ui/hud';
+import { MenuScene } from './ui/menuScene';
 import { DIFFICULTIES } from './game/bot';
-import { WEAPONS } from './game/weapons';
-import { levelInfo, loadSave, writeSave } from './save';
+import { WEAPONS, levelStats, weaponById } from './game/weapons';
+import { MAPS, mapById } from './game/maps';
+import { MODES } from './game/modes';
+import { loadSave, rankInfo, writeSave } from './save';
+import {
+  HP_PER_LEVEL, MAX_LEVEL, MISSIONS, Mission, SPEED_PER_LEVEL, WEAPON_PRICES,
+  applyOutcome, missionOutcome, missionUnlocked, upgradeCost, weaponUpgradeCost,
+} from './campaign';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-const MODES = [
-  { id: 'tdm', name: 'Team-Deathmatch', desc: 'Erstes Team mit 30 Kills', icon: '⚔️', ready: true },
-  { id: 'sabotage', name: 'Sabotage', desc: 'Bombe legen oder entschärfen', icon: '💣', ready: false },
-  { id: 'flag', name: 'Flaggenangriff', desc: 'Flagge klauen, heimbringen', icon: '🚩', ready: false },
-  { id: 'loot', name: 'Goldrausch', desc: 'Sammle und halte 10 Goldblöcke', icon: '🟨', ready: false },
-  { id: 'zone', name: 'Zonenkontrolle', desc: 'Halte die Zone, sammle Punkte', icon: '⭕', ready: false },
-  { id: 'last', name: 'Letzter Block', desc: 'Die Zone schrumpft', icon: '🧱', ready: false },
-  { id: 'ladder', name: 'Waffenleiter', desc: 'Jeder Kill: nächste Waffe', icon: '🔫', ready: false },
-  { id: 'lava', name: 'Boden ist Lava', desc: 'Blöcke verschwinden', icon: '🌋', ready: false },
-];
+type Screen = 'home' | 'quick' | 'campaign' | 'armory' | 'weaponPage';
+const PAGES: Screen[] = ['home', 'quick', 'campaign', 'armory', 'weaponPage'];
+const MODALS = ['brief', 'pause', 'end'];
 
 // ---------------------------------------------------------------- setup
 
@@ -32,105 +33,368 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const input = new Input($('touch'), $('stickL'), $('stickR'), $('reloadBtn'));
 const hud = new Hud();
 const sfx = new Sfx();
+const menu = new MenuScene();
 const save = loadSave();
+const camp = save.campaign;
+
 let game: Game | null = null;
+let screen: Screen = 'home';
+let armoryFrom: Screen = 'home';
+let weaponId = 'pistol';
+let briefMission = 0;
+let lastMatch: { opts: MatchOptions; mission: Mission | null } | null = null;
 
 document.body.classList.toggle('touch', input.isTouch);
-$('controlsHint').textContent = input.isTouch
-  ? 'Linker Daumen: laufen · Rechter Daumen: zielen & schießen · Kurz tippen: Auto-Schuss'
-  : 'WASD laufen · Maus zielen · Klick schießen · R nachladen · Esc Pause';
 
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  const aspect = window.innerWidth / window.innerHeight;
+  menu.resize(aspect);
   game?.resize(window.innerWidth, window.innerHeight);
 }
 window.addEventListener('resize', resize);
 resize();
 
-// ---------------------------------------------------------------- menu
-
-function renderMenu() {
-  const { level, progress } = levelInfo(save.xp);
-  $('pLevel').textContent = String(level);
-  $('pXp').style.width = `${progress * 100}%`;
-  $('pCoins').textContent = String(save.coins);
-
-  const modes = $('modes');
-  modes.innerHTML = '';
-  for (const m of MODES) {
-    const el = document.createElement('button');
-    el.className = 'card' + (m.ready ? '' : ' locked') + (save.mode === m.id ? ' selected' : '');
-    el.innerHTML = `<div class="icon">${m.icon}</div><div><b></b><small></small></div>${m.ready ? '' : '<span class="badge">Bald</span>'}`;
-    el.querySelector('b')!.textContent = m.name;
-    el.querySelector('small')!.textContent = m.desc;
-    if (m.ready) el.onclick = () => { save.mode = m.id; sfx.unlock(); sfx.ui(); renderMenu(); };
-    modes.appendChild(el);
-  }
-
-  const diffs = $('diffs');
-  diffs.innerHTML = '';
-  for (const d of DIFFICULTIES) {
-    const el = document.createElement('button');
-    el.textContent = d.name;
-    el.className = save.difficulty === d.id ? 'selected' : '';
-    el.onclick = () => { save.difficulty = d.id; sfx.unlock(); sfx.ui(); renderMenu(); };
-    diffs.appendChild(el);
-  }
-
-  const weapons = $('weapons');
-  weapons.innerHTML = '';
-  const maxDps = Math.max(...WEAPONS.map((w) => w.damage * w.pellets * w.fireRate));
-  for (const w of WEAPONS) {
-    const el = document.createElement('button');
-    el.className = 'card weapon' + (save.weapon === w.id ? ' selected' : '');
-    const stat = (label: string, v: number) =>
-      `<div class="stat"><span>${label}</span><i><u style="width:${Math.round(Math.min(1, v) * 100)}%"></u></i></div>`;
-    el.innerHTML = `<b></b><small></small>` +
-      stat('Schaden', (w.damage * w.pellets) / 100) +
-      stat('Tempo', (w.damage * w.pellets * w.fireRate) / maxDps) +
-      stat('Reichweite', w.range / 55);
-    el.querySelector('b')!.textContent = w.name;
-    el.querySelector('small')!.textContent = w.desc;
-    el.onclick = () => { save.weapon = w.id; sfx.unlock(); sfx.ui(); renderMenu(); };
-    weapons.appendChild(el);
-  }
+function persist() {
   writeSave(save);
+  renderChips();
 }
 
-function show(id: 'menu' | 'pause' | 'end' | null) {
-  for (const s of ['menu', 'pause', 'end']) $(s).classList.toggle('hidden', s !== id);
+// ---------------------------------------------------------------- navigation
+
+function go(to: Screen) {
+  screen = to;
+  for (const p of PAGES) $(p).classList.toggle('hidden', p !== to);
+  for (const m of MODALS) $(m).classList.add('hidden');
+  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : 'lobby', weaponId);
+  menu.hovered = null;
+  menu.setHeroWeapon(camp.equipped);
+  renderChips();
+  if (to === 'quick') renderQuick();
+  if (to === 'campaign') renderCampaign();
+  if (to === 'armory') renderArmoryLabels(true);
+  if (to === 'weaponPage') renderWeaponPage();
+}
+
+document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
+  el.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.ui();
+    const to = el.dataset.go as Screen;
+    if (to === 'armory' && screen !== 'weaponPage') armoryFrom = screen;
+    go(to);
+  });
+});
+$('armoryBack').addEventListener('click', () => {
+  sfx.ui();
+  go(armoryFrom === 'armory' || armoryFrom === 'weaponPage' ? 'home' : armoryFrom);
+});
+
+function renderChips() {
+  const { rank } = rankInfo(camp.xp);
+  document.querySelectorAll('.cRank').forEach((e) => (e.textContent = String(rank)));
+  document.querySelectorAll('.cMoney').forEach((e) => (e.textContent = String(camp.money)));
+  const done = MISSIONS.filter((m) => (camp.stars[m.id] ?? 0) > 0).length;
+  $('navCampaign').textContent = `Mission ${Math.min(done + 1, MISSIONS.length)} von ${MISSIONS.length} · Geld · Upgrades`;
+}
+
+function seg(el: HTMLElement, items: { id: string; label: string }[], current: string, pick: (id: string) => void) {
+  el.innerHTML = '';
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.textContent = it.label;
+    b.className = it.id === current ? 'selected' : '';
+    b.onclick = () => { sfx.ui(); pick(it.id); };
+    el.appendChild(b);
+  }
+}
+
+// ---------------------------------------------------------------- quick play
+
+function renderQuick() {
+  const q = save.quick;
+  const modes = $('qModes');
+  modes.innerHTML = '';
+  for (const m of MODES) {
+    const b = document.createElement('button');
+    b.className = 'card' + (m.ready ? '' : ' soon') + (q.mode === m.id ? ' selected' : '');
+    b.innerHTML = `<div class="icon">${m.icon}</div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>${m.ready ? '' : '<span class="badge">In Arbeit</span>'}`;
+    if (m.ready) b.onclick = () => { sfx.ui(); q.mode = m.id; persist(); renderQuick(); };
+    modes.appendChild(b);
+  }
+  const maps = $('qMaps');
+  maps.innerHTML = '';
+  for (const m of MAPS) {
+    const b = document.createElement('button');
+    b.className = 'card map' + (q.map === m.id ? ' selected' : '');
+    b.innerHTML = `<div class="thumb" style="background:${m.preview}"></div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>`;
+    b.onclick = () => { sfx.ui(); q.map = m.id; persist(); renderQuick(); };
+    maps.appendChild(b);
+  }
+  seg($('qDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderQuick(); });
+  seg($('qWeapons'), WEAPONS.map((w) => ({ id: w.id, label: w.name })), q.weapon, (id) => { q.weapon = id; persist(); renderQuick(); });
+}
+
+$('quickStart').addEventListener('click', () => {
+  const q = save.quick;
+  startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon }, null);
+});
+
+// ---------------------------------------------------------------- campaign
+
+function stars(n: number) {
+  return [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('');
+}
+
+function renderCampaign() {
+  const { progress } = rankInfo(camp.xp);
+  $('rankFill').style.width = `${progress * 100}%`;
+  const list = $('missions');
+  list.innerHTML = '';
+  let nextMarked = false;
+  MISSIONS.forEach((m, i) => {
+    const unlocked = missionUnlocked(camp, i);
+    const got = camp.stars[m.id] ?? 0;
+    const b = document.createElement('button');
+    const isNext = unlocked && got === 0 && !nextMarked;
+    if (isNext) nextMarked = true;
+    b.className = 'mission' + (unlocked ? '' : ' locked') + (isNext ? ' next' : '');
+    const mode = MODES.find((x) => x.id === m.mode)!;
+    b.innerHTML = `<div class="no">${i + 1}</div><div class="mi"><b>${unlocked ? esc(m.name) : '🔒 Gesperrt'}</b>` +
+      `<small>${esc(mode.name)} · ${esc(mapById(m.map).name)} · ${esc(DIFFICULTIES.find((d) => d.id === m.difficulty)!.name)}</small></div>` +
+      `<div class="stars">${stars(got)}</div>`;
+    if (unlocked) b.onclick = () => { sfx.ui(); openBrief(i); };
+    list.appendChild(b);
+  });
+
+  const eq = weaponById(camp.equipped);
+  $('equipName').textContent = eq.name;
+  $('equipLvl').textContent = `Level ${camp.weapons[eq.id]} von ${MAX_LEVEL}`;
+
+  const ups = $('upgrades');
+  ups.innerHTML = '';
+  const rows: { key: 'hpLvl' | 'speedLvl'; name: string; desc: string }[] = [
+    { key: 'hpLvl', name: '❤️ Leben', desc: `+${HP_PER_LEVEL} Lebenspunkte pro Stufe` },
+    { key: 'speedLvl', name: '👟 Tempo', desc: `+${Math.round(SPEED_PER_LEVEL * 100)} % Laufgeschwindigkeit pro Stufe` },
+  ];
+  for (const r of rows) {
+    const lvl = camp[r.key];
+    const cost = upgradeCost(lvl);
+    const div = document.createElement('div');
+    div.className = 'box upg';
+    div.innerHTML = `<div class="ui"><b>${r.name}</b><small>${r.desc}</small><div class="pips">${
+      Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    if (lvl >= MAX_LEVEL) {
+      btn.textContent = 'MAX';
+      btn.disabled = true;
+    } else {
+      btn.textContent = `${cost} $`;
+      btn.disabled = camp.money < cost;
+      btn.onclick = () => {
+        camp.money -= cost;
+        camp[r.key]++;
+        sfx.kill();
+        persist();
+        renderCampaign();
+      };
+    }
+    div.appendChild(btn);
+    ups.appendChild(div);
+  }
+}
+
+function openBrief(i: number) {
+  briefMission = i;
+  const m = MISSIONS[i];
+  const got = camp.stars[m.id] ?? 0;
+  $('briefNo').textContent = `Mission ${i + 1}`;
+  $('briefName').textContent = m.name;
+  $('briefStory').textContent = m.story;
+  const mode = MODES.find((x) => x.id === m.mode)!;
+  $('briefFacts').innerHTML = [mode.name, mapById(m.map).name, `Bots: ${DIFFICULTIES.find((d) => d.id === m.difficulty)!.name}`,
+    `Belohnung: ${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
+  const tasks = ['Mission gewinnen', `Mindestens ${m.kills} Kills`, m.maxDeaths === 0 ? 'Nicht ausgeschaltet werden' : `Höchstens ${m.maxDeaths}× ausgeschaltet`];
+  $('briefTasks').innerHTML = tasks.map((t, k) => `<li class="${k < got ? 'done' : ''}">${esc(t)}</li>`).join('');
+  $('brief').classList.remove('hidden');
+}
+$('briefBack').addEventListener('click', () => { sfx.ui(); $('brief').classList.add('hidden'); });
+$('briefStart').addEventListener('click', () => {
+  const m = MISSIONS[briefMission];
+  startMatch({
+    mode: m.mode, map: m.map, difficulty: m.difficulty,
+    weapon: camp.equipped,
+    weaponLevel: camp.weapons[camp.equipped],
+    maxHp: 100 + camp.hpLvl * HP_PER_LEVEL,
+    speedMul: 1 + camp.speedLvl * SPEED_PER_LEVEL,
+    campaign: true,
+  }, m);
+});
+
+// ---------------------------------------------------------------- armory
+
+let labelEls: Record<string, HTMLElement> = {};
+
+function renderArmoryLabels(rebuild = false) {
+  const box = $('rackLabels');
+  if (rebuild) {
+    box.innerHTML = '';
+    labelEls = {};
+    for (const w of WEAPONS) {
+      const el = document.createElement('div');
+      el.className = 'plate';
+      const lvl = camp.weapons[w.id];
+      el.innerHTML = `${esc(w.name)}<small>${lvl > 0 ? `Kampagne Lv ${lvl}${camp.equipped === w.id ? ' · ausgerüstet' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`}</small>`;
+      box.appendChild(el);
+      labelEls[w.id] = el;
+    }
+  }
+  for (const l of menu.rackLabels(window.innerWidth, window.innerHeight)) {
+    const el = labelEls[l.id];
+    if (!el) continue;
+    el.style.left = `${l.x}px`;
+    el.style.top = `${l.y}px`;
+    el.classList.toggle('hot', menu.hovered === l.id);
+  }
+}
+
+const ndc = new THREE.Vector2();
+function toNdc(e: MouseEvent) {
+  return ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+}
+canvas.addEventListener('click', (e) => {
+  if (game || screen !== 'armory') return;
+  const id = menu.pick(toNdc(e));
+  if (id) {
+    sfx.unlock();
+    sfx.ui();
+    weaponId = id;
+    go('weaponPage');
+  }
+});
+canvas.addEventListener('mousemove', (e) => {
+  if (game || screen !== 'armory') return;
+  menu.hovered = menu.pick(toNdc(e));
+  canvas.style.cursor = menu.hovered ? 'pointer' : 'default';
+});
+
+function renderWeaponPage() {
+  const w = weaponById(weaponId);
+  const lvl = camp.weapons[w.id];
+  $('wpName').textContent = w.name;
+  $('wpDesc').textContent = w.desc;
+  const base = levelStats(w, 1);
+  const up = levelStats(w, Math.max(1, lvl));
+  const bars: [string, number, number, string][] = [
+    ['Schaden', (base.damage * w.pellets) / 100, (up.damage * w.pellets) / 100, `${Math.round(up.damage * w.pellets)}`],
+    ['Feuerrate', w.fireRate / 12, w.fireRate / 12, `${w.fireRate}/s`],
+    ['Magazin', base.mag / 45, up.mag / 45, `${up.mag}`],
+    ['Nachladen', 1 - base.reload / 3, 1 - up.reload / 3, `${up.reload.toFixed(1)} s`],
+    ['Reichweite', w.range / 55, w.range / 55, `${w.range} m`],
+    ['Beweglichkeit', (w.moveMul - 0.8) / 0.3, (w.moveMul - 0.8) / 0.3, `${Math.round(w.moveMul * 100)} %`],
+  ];
+  $('wpStats').innerHTML = bars.map(([n, b, u, v]) => {
+    const pb = Math.round(Math.min(1, b) * 100), pu = Math.round(Math.min(1, u) * 100);
+    return `<div class="wstat"><span>${n}</span><div class="wbar"><u class="bonus" style="width:${pu}%"></u><u style="width:${pb}%"></u></div><em>${v}</em></div>`;
+  }).join('');
+
+  const box = $('wpCampaign');
+  box.innerHTML = `<b>Kampagne</b><small>Level und Geld zählen nur in der Kampagne. Im Schnellen Spiel ist jede Waffe frei.</small>`;
+  const row = document.createElement('div');
+  row.className = 'row';
+  const info = document.createElement('div');
+  const action = document.createElement('button');
+  action.className = 'btn';
+  if (lvl === 0) {
+    const price = WEAPON_PRICES[w.id];
+    info.innerHTML = `<small>Noch nicht gekauft</small>`;
+    action.textContent = `Kaufen · ${price} $`;
+    action.disabled = camp.money < price;
+    action.onclick = () => {
+      camp.money -= price;
+      camp.weapons[w.id] = 1;
+      sfx.win();
+      persist();
+      renderWeaponPage();
+    };
+  } else {
+    info.innerHTML = `<small>Level ${lvl} von ${MAX_LEVEL}</small><div class="pips">${
+      Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>`;
+    if (lvl >= MAX_LEVEL) {
+      action.textContent = 'MAX';
+      action.disabled = true;
+    } else {
+      const cost = weaponUpgradeCost(lvl);
+      action.textContent = `Lv ${lvl + 1} · ${cost} $`;
+      action.disabled = camp.money < cost;
+      action.onclick = () => {
+        camp.money -= cost;
+        camp.weapons[w.id]++;
+        sfx.kill();
+        persist();
+        renderWeaponPage();
+      };
+    }
+  }
+  row.append(info, action);
+  box.appendChild(row);
+  if (lvl > 0) {
+    const equip = document.createElement('button');
+    const isEq = camp.equipped === w.id;
+    equip.className = 'btn ok';
+    equip.style.marginTop = '10px';
+    equip.style.width = '100%';
+    equip.textContent = isEq ? '✔ Ausgerüstet' : 'Ausrüsten';
+    equip.disabled = isEq;
+    equip.onclick = () => {
+      camp.equipped = w.id;
+      sfx.ui();
+      persist();
+      menu.setHeroWeapon(w.id);
+      renderWeaponPage();
+    };
+    box.appendChild(equip);
+  }
 }
 
 // ---------------------------------------------------------------- match
 
-function play() {
+function startMatch(opts: MatchOptions, mission: Mission | null) {
   sfx.unlock();
   sfx.ui();
   game?.dispose();
   input.reset();
-  show(null);
+  for (const p of PAGES) $(p).classList.add('hidden');
+  for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
-  game = new Game(renderer, input, hud, sfx, { mode: save.mode, difficulty: save.difficulty, weapon: save.weapon }, onEnd);
+  lastMatch = { opts, mission };
+  game = new Game(renderer, input, hud, sfx, opts, onEnd);
   resize();
 }
 
 function onEnd(r: MatchResult) {
-  const before = levelInfo(save.xp).level;
-  save.coins += r.coins;
-  save.xp += r.xp;
-  save.matches++;
-  if (r.winner === 0) save.wins++;
-  writeSave(save);
-
+  const mission = lastMatch?.mission ?? null;
   $('endTitle').textContent = r.winner === 0 ? 'SIEG!' : r.winner === 1 ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
   $('endKills').textContent = String(r.kills);
   $('endDeaths').textContent = String(r.deaths);
-  countUp($('endCoins'), r.coins);
-  countUp($('endXp'), r.xp);
-  $('levelUp').classList.toggle('hidden', levelInfo(save.xp).level === before);
-  show('end');
+  document.querySelectorAll<HTMLElement>('.campOnly').forEach((e) => e.classList.toggle('hidden', !mission));
+  $('endStars').classList.toggle('hidden', !mission);
+  $('levelUp').classList.add('hidden');
+
+  if (mission) {
+    const before = rankInfo(camp.xp).rank;
+    const o = missionOutcome(camp, mission, r);
+    applyOutcome(camp, mission, o);
+    persist();
+    $('endStars').innerHTML = o.stars.map((on, i) => `<i class="${on ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</i>`).join('');
+    countUp($('endMoney'), o.money);
+    countUp($('endXp'), o.xp);
+    $('levelUp').classList.toggle('hidden', rankInfo(camp.xp).rank === before);
+  }
+  $('end').classList.remove('hidden');
 }
 
 function countUp(el: HTMLElement, to: number) {
@@ -139,24 +403,22 @@ function countUp(el: HTMLElement, to: number) {
     const k = Math.min(1, (t - start) / 900);
     el.textContent = `+${Math.round(to * (1 - (1 - k) ** 3))}`;
     if (k < 1) requestAnimationFrame(step);
-    else sfx.ui();
   };
   requestAnimationFrame(step);
 }
 
-function toMenu() {
+function leaveMatch() {
   game?.dispose();
   game = null;
   hud.hide();
-  renderMenu();
-  show('menu');
+  go(lastMatch?.mission ? 'campaign' : 'quick');
 }
 
 function setPaused(p: boolean) {
   if (!game) return;
   game.paused = p;
   input.reset();
-  show(p ? 'pause' : null);
+  $('pause').classList.toggle('hidden', !p);
 }
 
 input.onPause = () => {
@@ -164,10 +426,9 @@ input.onPause = () => {
 };
 $('pauseBtn').addEventListener('click', () => setPaused(true));
 $('resumeBtn').addEventListener('click', () => setPaused(false));
-$('quitBtn').addEventListener('click', toMenu);
-$('playBtn').addEventListener('click', play);
-$('againBtn').addEventListener('click', play);
-$('menuBtn').addEventListener('click', toMenu);
+$('quitBtn').addEventListener('click', leaveMatch);
+$('againBtn').addEventListener('click', () => lastMatch && startMatch(lastMatch.opts, lastMatch.mission));
+$('menuBtn').addEventListener('click', leaveMatch);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game && !game.paused && $('end').classList.contains('hidden')) setPaused(true);
 });
@@ -176,18 +437,21 @@ document.addEventListener('visibilitychange', () => {
 
 let last = performance.now();
 function tick(t: number) {
-  const dt = (t - last) / 1000;
+  const dt = Math.min(0.1, (t - last) / 1000);
   last = t;
   if (game) {
     game.frame(dt);
     hud.crosshairAt(input.mouseX, input.mouseY, input.mouseActive && !game.paused);
+  } else {
+    menu.update(dt);
+    renderer.render(menu.scene, menu.camera);
+    if (screen === 'armory') renderArmoryLabels();
   }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 
-renderMenu();
-show('menu');
+go('home');
 
 // Debug hook for automated testing in the browser console.
 (window as unknown as { __shoot: () => Game | null }).__shoot = () => game;

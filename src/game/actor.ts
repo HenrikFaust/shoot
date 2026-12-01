@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WeaponDef, WeaponState } from './weapons';
+import { buildGun } from './gunModel';
 import type { BotBrain } from './bot';
 
 export const TEAM_COLORS = [0x3b82f6, 0xef4444] as const;
@@ -29,7 +30,7 @@ export class CharacterModel {
   private legR = new THREE.Group();
   private armL = new THREE.Group();
   private armR = new THREE.Group();
-  private gun: THREE.Mesh;
+  private gun = new THREE.Group();
   private mats: THREE.MeshLambertMaterial[] = [];
   private phase = 0;
   private recoil = 0;
@@ -42,7 +43,7 @@ export class CharacterModel {
     const skin = this.mat(SKINS[(Math.random() * SKINS.length) | 0]);
     const pants = this.mat(0x2a2f45);
     const dark = this.mat(0x1b1d24);
-    const gunMat = this.mat(0x2b2f3a);
+    const gear = this.mat(new THREE.Color(teamColor).multiplyScalar(0.55).getHex());
 
     this.legL.position.set(-0.25, 1, 0);
     this.legL.add(part(pants, 0.46, 1, 0.5, 0, -0.5, 0));
@@ -53,6 +54,10 @@ export class CharacterModel {
     const head = part(skin, 0.8, 0.8, 0.8, 0, 2.46, 0);
     const eyeL = part(dark, 0.12, 0.18, 0.04, -0.17, 2.52, 0.41);
     const eyeR = part(dark, 0.12, 0.18, 0.04, 0.17, 2.52, 0.41);
+    const helmet = part(gear, 0.9, 0.28, 0.9, 0, 2.92, -0.02);
+    const brim = part(gear, 0.9, 0.08, 0.2, 0, 2.8, 0.48);
+    const vest = part(gear, 1.1, 0.5, 0.66, 0, 1.62, 0);
+    const belt = part(dark, 1.08, 0.12, 0.64, 0, 1.06, 0);
 
     this.armR.position.set(0.7, 1.95, 0);
     this.armR.add(part(skin, 0.36, 0.95, 0.36, 0, -0.42, 0));
@@ -61,10 +66,10 @@ export class CharacterModel {
     this.armL.add(part(skin, 0.36, 0.95, 0.36, 0, -0.42, 0));
     this.armL.rotation.set(-Math.PI / 2, 0, -0.45);
 
-    this.gun = part(gunMat, 0.2, 0.26, 1, 0.4, 1.95, 1);
+    this.gun.position.set(0.4, 1.95, 1);
     this.setWeapon(weapon);
 
-    this.body.add(this.legL, this.legR, torso, head, eyeL, eyeR, this.armL, this.armR, this.gun);
+    this.body.add(this.legL, this.legR, torso, vest, belt, head, eyeL, eyeR, helmet, brim, this.armL, this.armR, this.gun);
     this.root.add(this.body);
     this.root.scale.setScalar(MODEL_SCALE);
   }
@@ -77,8 +82,11 @@ export class CharacterModel {
 
   setWeapon(def: WeaponDef): void {
     this.gunLen = def.gunLength;
-    this.gun.scale.z = def.gunLength;
-    this.gun.position.z = 0.55 + def.gunLength / 2;
+    this.gun.clear();
+    const g = buildGun(def);
+    g.scale.setScalar((def.gunLength + 0.45) / (g.userData.length as number));
+    this.gun.add(g);
+    this.gun.position.z = 0.55 + def.gunLength;
   }
 
   /** distance from the body centre to the muzzle along the facing direction (world units) */
@@ -103,7 +111,7 @@ export class CharacterModel {
     this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.09 * Math.min(1, speed01);
 
     this.recoil = Math.max(0, this.recoil - dt * 9);
-    this.gun.position.z = 0.55 + this.gunLen / 2 - this.recoil * 0.22;
+    this.gun.position.z = 0.55 + this.gunLen - this.recoil * 0.22;
     this.armR.rotation.x = -Math.PI / 2 + this.recoil * 0.3;
     this.body.rotation.x = -this.recoil * 0.06;
 
@@ -141,7 +149,7 @@ export class HpBar {
     if (!this.root.visible) return;
     this.root.position.set(a.pos.x, 3.3, a.pos.z);
     this.root.quaternion.copy(cam.quaternion);
-    const f = Math.max(0.001, a.hp / 100);
+    const f = Math.max(0.001, a.hp / a.maxHp);
     this.fill.scale.x = f;
     this.fill.position.x = -(1 - f) * 0.65;
   }
@@ -158,6 +166,8 @@ export class Actor {
   /** heading angle; direction = (sin, cos) on x/z */
   facing = 0;
   hp = 100;
+  maxHp = 100;
+  speedMul = 1;
   alive = true;
   respawnAt = 0;
   invulnUntil = 0;
@@ -171,8 +181,8 @@ export class Actor {
   readonly hpBar: HpBar;
   brain: BotBrain | null = null;
 
-  constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef) {
-    this.weapon = new WeaponState(weapon);
+  constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1) {
+    this.weapon = new WeaponState(weapon, weaponLevel);
     this.model = new CharacterModel(TEAM_COLORS[team], weapon);
     this.hpBar = new HpBar(TEAM_COLORS[team]);
   }

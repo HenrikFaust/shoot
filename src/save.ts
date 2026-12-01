@@ -1,28 +1,54 @@
-export interface SaveData {
-  coins: number;
+export interface CampaignSave {
+  money: number;
   xp: number;
-  matches: number;
-  wins: number;
-  difficulty: string;
-  weapon: string;
-  mode: string;
+  /** best stars (0..3) per mission id */
+  stars: Record<string, number>;
+  hpLvl: number;
+  speedLvl: number;
+  /** weapon id -> level (0 = not owned) */
+  weapons: Record<string, number>;
+  equipped: string;
 }
 
-const KEY = 'shoot.save.v1';
-const XP_PER_LEVEL = 250;
+export interface QuickSave {
+  mode: string;
+  map: string;
+  difficulty: string;
+  weapon: string;
+}
+
+export interface SaveData {
+  campaign: CampaignSave;
+  quick: QuickSave;
+}
+
+const KEY = 'shooters.save.v2';
+const XP_PER_RANK = 300;
 
 const defaults = (): SaveData => ({
-  coins: 0, xp: 0, matches: 0, wins: 0, difficulty: 'normal', weapon: 'rifle', mode: 'tdm',
+  campaign: {
+    money: 0, xp: 0, stars: {}, hpLvl: 0, speedLvl: 0,
+    weapons: { pistol: 1, smg: 0, rifle: 0, shotgun: 0, sniper: 0 },
+    equipped: 'pistol',
+  },
+  quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
 });
 
 export function loadSave(): SaveData {
+  const d = defaults();
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaults(), ...JSON.parse(raw) };
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<SaveData>;
+      return {
+        campaign: { ...d.campaign, ...p.campaign, weapons: { ...d.campaign.weapons, ...p.campaign?.weapons } },
+        quick: { ...d.quick, ...p.quick },
+      };
+    }
   } catch {
     /* storage unavailable: play without saving */
   }
-  return defaults();
+  return d;
 }
 
 export function writeSave(d: SaveData): void {
@@ -33,6 +59,6 @@ export function writeSave(d: SaveData): void {
   }
 }
 
-export function levelInfo(xp: number): { level: number; progress: number } {
-  return { level: Math.floor(xp / XP_PER_LEVEL) + 1, progress: (xp % XP_PER_LEVEL) / XP_PER_LEVEL };
+export function rankInfo(xp: number): { rank: number; progress: number } {
+  return { rank: Math.floor(xp / XP_PER_RANK) + 1, progress: (xp % XP_PER_RANK) / XP_PER_RANK };
 }

@@ -7,10 +7,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#14182b" />
-    <title>Shoot</title>
+    <title>Shooters Shoot</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rubik:wght@500;700;800;900&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="app">
@@ -42,56 +42,140 @@
         <div id="vignette"></div>
       </div>
 
-      <div id="menu" class="screen">
-        <div class="menu-inner">
-          <h1 class="logo">SHOOT</h1>
-          <div class="profile">
-            <div class="lvl">Level <b id="pLevel">1</b></div>
-            <div class="xpbar"><div id="pXp"></div></div>
-            <div class="coins">🪙 <b id="pCoins">0</b></div>
+      <!-- Hauptmenü -->
+      <div id="home" class="overlay">
+        <div class="topbar">
+          <div class="brand"><span>SHOOTERS</span><span>SHOOT</span></div>
+          <div class="chips">
+            <div class="chip">⭐ Rang <b class="cRank">1</b></div>
+            <div class="chip money">$ <b class="cMoney">0</b></div>
           </div>
+        </div>
+        <nav class="mainnav">
+          <button class="navbtn primary" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Missionen · Geld · Upgrades</small></button>
+          <button class="navbtn" data-go="quick"><b>SCHNELLES SPIEL</b><small>Alle Modi frei · ohne Leveln</small></button>
+          <button class="navbtn" data-go="armory"><b>WAFFENKAMMER</b><small>Waffen ansehen und verbessern</small></button>
+        </nav>
+        <div class="version">v0.2 · Prototyp</div>
+      </div>
 
-          <div class="campaign card locked">
-            <div class="icon">🏰</div>
-            <div><b>Kampagne</b><small>Missionen spielen, Geld sammeln, Basis ausbauen</small></div>
-            <span class="badge">Bald</span>
-          </div>
-
+      <!-- Schnelles Spiel -->
+      <div id="quick" class="screen">
+        <div class="page">
+          <header class="pagehead">
+            <button class="back" data-go="home">‹</button>
+            <h1>SCHNELLES SPIEL</h1>
+            <span class="tag">Alles freigeschaltet</span>
+          </header>
           <h2>Modus</h2>
-          <div class="grid" id="modes"></div>
-
-          <h2>Schwierigkeit</h2>
-          <div class="seg" id="diffs"></div>
-
-          <h2>Waffe</h2>
-          <div class="grid weapons" id="weapons"></div>
-
-          <button class="big" id="playBtn">SPIELEN</button>
-          <p class="hint" id="controlsHint"></p>
+          <div class="grid modes" id="qModes"></div>
+          <h2>Map</h2>
+          <div class="grid maps" id="qMaps"></div>
+          <div class="two">
+            <div>
+              <h2>Bots</h2>
+              <div class="seg" id="qDiffs"></div>
+            </div>
+            <div>
+              <h2>Waffe</h2>
+              <div class="seg wrap" id="qWeapons"></div>
+            </div>
+          </div>
+          <button class="cta" id="quickStart">LOS GEHT'S</button>
         </div>
       </div>
 
-      <div id="pause" class="screen hidden">
+      <!-- Kampagne -->
+      <div id="campaign" class="screen">
+        <div class="page">
+          <header class="pagehead">
+            <button class="back" data-go="home">‹</button>
+            <h1>KAMPAGNE</h1>
+            <div class="chips">
+              <div class="chip">⭐ Rang <b class="cRank">1</b></div>
+              <div class="chip money">$ <b class="cMoney">0</b></div>
+            </div>
+          </header>
+          <div class="rankbar"><div id="rankFill"></div></div>
+          <div class="camp">
+            <div>
+              <h2>Missionen</h2>
+              <div id="missions"></div>
+            </div>
+            <aside>
+              <h2>Ausrüstung</h2>
+              <div class="box equip">
+                <div><small>Ausgerüstet</small><b id="equipName">Pistole</b><small id="equipLvl"></small></div>
+                <button class="btn" data-go="armory">Waffenkammer</button>
+              </div>
+              <h2>Upgrades</h2>
+              <div id="upgrades"></div>
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      <!-- Missions-Briefing -->
+      <div id="brief" class="screen dim hidden">
         <div class="panel">
-          <h2>Pause</h2>
-          <button class="big" id="resumeBtn">WEITER</button>
+          <small class="kicker" id="briefNo"></small>
+          <h1 id="briefName"></h1>
+          <p id="briefStory"></p>
+          <div class="facts" id="briefFacts"></div>
+          <h2>Aufgaben</h2>
+          <ul class="tasks" id="briefTasks"></ul>
+          <button class="cta" id="briefStart">MISSION STARTEN</button>
+          <button class="ghost" id="briefBack">Zurück</button>
+        </div>
+      </div>
+
+      <!-- Waffenkammer (3D-Wand) -->
+      <div id="armory" class="overlay">
+        <header class="pagehead floating">
+          <button class="back" id="armoryBack">‹</button>
+          <h1>WAFFENKAMMER</h1>
+          <div class="chips"><div class="chip money">$ <b class="cMoney">0</b></div></div>
+        </header>
+        <div id="rackLabels"></div>
+        <p class="hint floating-hint">Tippe eine Waffe an</p>
+      </div>
+
+      <!-- Waffenseite -->
+      <div id="weaponPage" class="overlay">
+        <header class="pagehead floating">
+          <button class="back" data-go="armory">‹</button>
+        </header>
+        <div class="wpanel">
+          <small class="kicker">Waffe</small>
+          <h1 id="wpName"></h1>
+          <p id="wpDesc"></p>
+          <div id="wpStats"></div>
+          <div class="box" id="wpCampaign"></div>
+        </div>
+      </div>
+
+      <div id="pause" class="screen dim hidden">
+        <div class="panel">
+          <h1>PAUSE</h1>
+          <button class="cta" id="resumeBtn">WEITER</button>
           <button class="ghost" id="quitBtn">Aufgeben</button>
         </div>
       </div>
 
-      <div id="end" class="screen hidden">
+      <div id="end" class="screen dim hidden">
         <div class="panel">
           <h1 id="endTitle"></h1>
           <div id="endScore"></div>
+          <div id="endStars"></div>
           <div class="stats">
             <div><small>Kills</small><b id="endKills">0</b></div>
             <div><small>Tode</small><b id="endDeaths">0</b></div>
-            <div><small>Münzen</small><b id="endCoins">+0</b></div>
-            <div><small>XP</small><b id="endXp">+0</b></div>
+            <div class="campOnly"><small>Geld</small><b id="endMoney">+0</b></div>
+            <div class="campOnly"><small>XP</small><b id="endXp">+0</b></div>
           </div>
-          <div id="levelUp" class="hidden">LEVEL UP!</div>
-          <button class="big" id="againBtn">NOCHMAL</button>
-          <button class="ghost" id="menuBtn">Menü</button>
+          <div id="levelUp" class="hidden">RANG AUFGESTIEGEN!</div>
+          <button class="cta" id="againBtn">NOCHMAL</button>
+          <button class="ghost" id="menuBtn">Zum Menü</button>
         </div>
       </div>
     </div>

@@ -52,14 +52,31 @@ export const WEAPONS: WeaponDef[] = [
 
 export const weaponById = (id: string): WeaponDef => WEAPONS.find((w) => w.id === id) ?? WEAPONS[0];
 
+/** Upgrade effect of a campaign weapon level (1..5). */
+export function levelStats(def: WeaponDef, level: number) {
+  const l = Math.max(0, level - 1);
+  return {
+    damage: def.damage * (1 + 0.07 * l),
+    mag: Math.round(def.mag * (1 + 0.1 * l)),
+    reload: def.reload * (1 - 0.07 * l),
+  };
+}
+
 export class WeaponState {
   ammo: number;
+  readonly mag: number;
+  readonly reloadTime: number;
+  readonly dmgMul: number;
   private nextShot = 0;
   private reloadEnd = 0;
   private reloadPending = false;
 
-  constructor(public def: WeaponDef) {
-    this.ammo = def.mag;
+  constructor(public def: WeaponDef, readonly level = 1) {
+    const st = levelStats(def, level);
+    this.mag = st.mag;
+    this.reloadTime = st.reload;
+    this.dmgMul = st.damage / def.damage;
+    this.ammo = this.mag;
   }
 
   isReloading(): boolean {
@@ -67,7 +84,7 @@ export class WeaponState {
   }
 
   reloadProgress(now: number): number {
-    return this.reloadPending ? 1 - Math.max(0, this.reloadEnd - now) / this.def.reload : 1;
+    return this.reloadPending ? 1 - Math.max(0, this.reloadEnd - now) / this.reloadTime : 1;
   }
 
   canFire(now: number): boolean {
@@ -80,9 +97,9 @@ export class WeaponState {
   }
 
   startReload(now: number): boolean {
-    if (this.reloadPending || this.ammo >= this.def.mag) return false;
+    if (this.reloadPending || this.ammo >= this.mag) return false;
     this.reloadPending = true;
-    this.reloadEnd = now + this.def.reload;
+    this.reloadEnd = now + this.reloadTime;
     return true;
   }
 
@@ -90,7 +107,7 @@ export class WeaponState {
   update(now: number): boolean {
     if (this.reloadPending && now >= this.reloadEnd) {
       this.reloadPending = false;
-      this.ammo = this.def.mag;
+      this.ammo = this.mag;
       return true;
     }
     return false;
@@ -98,7 +115,7 @@ export class WeaponState {
 
   refill(): void {
     this.reloadPending = false;
-    this.ammo = this.def.mag;
+    this.ammo = this.mag;
     this.nextShot = 0;
   }
 }
