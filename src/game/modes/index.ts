@@ -35,6 +35,10 @@ export interface GameMode {
   readonly goalText: string;
   /** mirrored pairs of respawning health packs */
   readonly healthPairs: number;
+  /** mirrored pairs of respawning vests */
+  readonly armorPairs?: number;
+  /** weapon ids bots pick from in this mode */
+  readonly botWeapons?: string[];
   scores: [number, number];
   /** shown as the HUD timer */
   timeLeft: number;
@@ -79,6 +83,8 @@ function groundRing(color: number, r: number, opacity = 0.9): THREE.Mesh {
 // ------------------------------------------------------------------ TDM
 
 class TeamDeathmatch implements GameMode {
+  readonly armorPairs = 1;
+  readonly botWeapons = ['rifle', 'smg', 'shotgun', 'pistol', 'sniper'];
   readonly name = 'Team-Deathmatch';
   readonly limit = 20;
   readonly goalText = `Erstes Team mit ${this.limit} Kills`;
@@ -119,6 +125,8 @@ interface Flag {
 }
 
 class CaptureFlag implements GameMode {
+  readonly armorPairs = 1;
+  readonly botWeapons = ['rifle', 'sniper', 'smg', 'rifle', 'pistol'];
   readonly name = 'Flaggenangriff';
   readonly limit = 3;
   readonly goalText = `Bring die rote Flagge zu deiner Basis · ${this.limit} Eroberungen`;
@@ -243,6 +251,8 @@ class CaptureFlag implements GameMode {
 // ------------------------------------------------------------------ Zone control
 
 class ZoneControl implements GameMode {
+  readonly armorPairs = 1;
+  readonly botWeapons = ['shotgun', 'smg', 'rifle', 'shotgun', 'smg'];
   readonly name = 'Zonenkontrolle';
   readonly limit = 100;
   readonly goalText = `Halte die Zone · ${this.limit} Punkte gewinnen`;
@@ -368,6 +378,8 @@ class GunLadder implements GameMode {
 // ------------------------------------------------------------------ Last block
 
 class LastBlock implements GameMode {
+  readonly armorPairs = 1;
+  readonly botWeapons = ['rifle', 'sniper', 'shotgun', 'smg', 'rifle'];
   readonly name = 'Letzter Block';
   readonly goalText = 'Keine Respawns · bleib in der Zone';
   readonly healthPairs = 2;
@@ -442,6 +454,7 @@ export interface MissionSpec {
   objectives: Objective[];
   moneyPickups: number;
   healthPacks: number;
+  vests?: number;
   lives: number;
 }
 
@@ -491,6 +504,7 @@ class MissionMode implements GameMode {
     }
     for (let i = 0; i < this.spec.moneyPickups; i++) g.addPickup('money', spaced(5, (p) => p.distanceTo(start) > 6), 0, 25);
     for (let i = 0; i < this.spec.healthPacks; i++) g.addPickup('health', spaced(8, (p) => p.distanceTo(start) > 10), 0, 50);
+    for (let i = 0; i < (this.spec.vests ?? 1); i++) g.addPickup('armor', spaced(8, (p) => p.distanceTo(start) > 12), 0, 50);
 
     this.extraction = baseOf(g, 1);
     const ring = groundRing(0x5fe08a, 2.5);

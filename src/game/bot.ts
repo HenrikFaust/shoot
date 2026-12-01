@@ -135,6 +135,13 @@ export class BotBrain {
         this.goal = urgent.clone();
         this.goalAt = now;
       }
+      if (!this.goal && a.armor === 0 && Math.random() < 0.01) {
+        const vest = g.nearestPickup('armor', a.pos);
+        if (vest && vest.distanceTo(a.pos) < 18) {
+          this.goal = vest.clone();
+          this.goalAt = now;
+        }
+      }
       if (!this.goal && a.hp < a.maxHp * 0.45) {
         const hp = g.nearestPickup('health', a.pos);
         if (hp && hp.distanceTo(a.pos) < 30) {

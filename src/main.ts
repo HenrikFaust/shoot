@@ -121,28 +121,84 @@ function seg(el: HTMLElement, items: { id: string; label: string }[], current: s
 
 // ---------------------------------------------------------------- quick play
 
+const CELL_KIND: Record<string, string> = { '#': 'wall', c: 'crate', k: 'cont', b: 'barrel', p: 'tree', A: 'blue', B: 'red' };
+
+/** Top-down preview of a map, drawn straight from its layout. */
+function drawMapPreview(canvas: HTMLCanvasElement, mapId: string) {
+  const def = mapById(mapId);
+  const rows = def.half.map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
+  const g = canvas.getContext('2d')!;
+  const cs = Math.floor(Math.min(canvas.width / rows[0].length, canvas.height / rows.length));
+  const ox = (canvas.width - cs * rows[0].length) / 2, oy = (canvas.height - cs * rows.length) / 2;
+  const th = def.theme;
+  const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+  g.fillStyle = hex(th.ground);
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  const [wh, ws, wl] = th.wall;
+  rows.forEach((row, z) => [...row].forEach((ch, x) => {
+    const px = ox + x * cs, py = oy + z * cs;
+    g.fillStyle = (x + z) % 2 ? th.floorA : th.floorB;
+    g.fillRect(px, py, cs, cs);
+    const kind = CELL_KIND[ch];
+    if (!kind) return;
+    const inset = kind === 'wall' || kind === 'cont' ? 0 : 2;
+    g.fillStyle = kind === 'wall' ? `hsl(${wh * 360} ${ws * 100}% ${wl * 85}%)`
+      : kind === 'crate' ? hex(th.crate)
+      : kind === 'cont' ? hex(th.containers[(Math.floor(x / 3) * 7 + Math.floor(z / 2) * 3) % th.containers.length])
+      : kind === 'barrel' ? '#d64541' : kind === 'tree' ? '#3fae49'
+      : kind === 'blue' ? 'rgba(59,130,246,0.6)' : 'rgba(239,68,68,0.6)';
+    if (kind === 'barrel' || kind === 'tree') {
+      g.beginPath();
+      g.arc(px + cs / 2, py + cs / 2, cs / 2 - 1, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.fillRect(px + inset, py + inset, cs - inset * 2, cs - inset * 2);
+    }
+    if (kind === 'wall' || kind === 'cont' || kind === 'crate') {
+      g.strokeStyle = 'rgba(0,0,0,0.25)';
+      g.lineWidth = 1;
+      g.strokeRect(px + inset + 0.5, py + inset + 0.5, cs - inset * 2 - 1, cs - inset * 2 - 1);
+    }
+  }));
+}
+
 function renderQuick() {
   const q = save.quick;
   const modes = $('qModes');
   modes.innerHTML = '';
   for (const m of MODES) {
     const b = document.createElement('button');
-    b.className = 'card' + (m.ready ? '' : ' soon') + (q.mode === m.id ? ' selected' : '');
-    b.innerHTML = `<div class="icon">${m.icon}</div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>${m.ready ? '' : '<span class="badge">In Arbeit</span>'}`;
+    b.className = 'modeitem' + (m.ready ? '' : ' soon') + (q.mode === m.id ? ' selected' : '');
+    b.innerHTML = `<span class="icon">${m.icon}</span><span><b>${esc(m.name)}</b>${m.ready ? '' : '<small>In Arbeit</small>'}</span>`;
     if (m.ready) b.onclick = () => { sfx.select(); q.mode = m.id; persist(); renderQuick(); };
     modes.appendChild(b);
   }
+  const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
+  $('qModeName').textContent = `${mode.icon} ${mode.name}`;
+  $('qModeDesc').textContent = mode.desc;
+
+  const map = mapById(q.map);
+  drawMapPreview($('qMapPreview') as HTMLCanvasElement, map.id);
+  $('qMapName').textContent = map.name;
+  $('qMapDesc').textContent = map.desc;
   const maps = $('qMaps');
   maps.innerHTML = '';
   for (const m of MAPS) {
     const b = document.createElement('button');
-    b.className = 'card map' + (q.map === m.id ? ' selected' : '');
-    b.innerHTML = `<div class="thumb" style="background:${m.preview}"></div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>`;
+    b.className = 'mapchip' + (q.map === m.id ? ' selected' : '');
+    b.innerHTML = `<i style="background:${m.preview}"></i>${esc(m.name)}`;
     b.onclick = () => { sfx.select(); q.map = m.id; persist(); renderQuick(); };
     maps.appendChild(b);
   }
+
   seg($('qDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderQuick(); });
-  $('qLoadout').textContent = weaponById(q.weapon).name;
+  const w = weaponById(q.weapon);
+  $('qLoadout').textContent = w.name;
+  const bars: [string, number][] = [
+    ['Schaden', (w.damage * w.pellets) / 100], ['Feuerrate', w.fireRate / 12], ['Reichweite', w.range / 55],
+  ];
+  $('qWeaponStats').innerHTML = bars.map(([n, v]) =>
+    `<div class="wstat"><span>${n}</span><div class="wbar"><u style="width:${Math.round(Math.min(1, v) * 100)}%"></u></div><em></em></div>`).join('');
 }
 
 $('quickStart').addEventListener('click', () => {

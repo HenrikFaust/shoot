@@ -124,7 +124,9 @@ export class Game {
     for (let team = 0; team < 2; team++) {
       for (let i = 0; i < sizes[team]; i++) {
         const isPlayer = team === 0 && i === 0;
-        const def = isPlayer ? weaponById(opts.weapon) : WEAPONS[(Math.random() * WEAPONS.length) | 0];
+        // every bot gets its own weapon, drawn from what suits the mode
+        const pool = this.mode.botWeapons ?? WEAPONS.map((w) => w.id);
+        const def = isPlayer ? weaponById(opts.weapon) : weaponById(pool[(i + team * 2) % pool.length]);
         const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1);
         if (isPlayer) {
           a.maxHp = opts.maxHp ?? 100;
@@ -140,6 +142,7 @@ export class Game {
     for (const a of this.actors) this.respawn(a, true);
     this.mode.init(this);
     this.placeHealthPacks(this.mode.healthPairs);
+    this.placeArmor(this.mode.armorPairs ?? 0);
 
     this.playerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 0.95, 32),
@@ -379,6 +382,7 @@ export class Game {
     a.pos.set(best.x + (Math.random() - 0.5) * 1.2, 0, best.z + (Math.random() - 0.5) * 1.2);
     a.vel.set(0, 0, 0);
     a.hp = a.maxHp;
+    a.armor = 0;
     a.alive = true;
     a.invulnUntil = initial ? 0 : this.time + 1.5;
     a.weapon.refill();
@@ -502,6 +506,16 @@ export class Game {
     }
   }
 
+  private placeArmor(pairs: number): void {
+    const W = this.map.worldW;
+    for (let i = 0; i < pairs; i++) {
+      const p = this.map.randomOpen((v) => v.x > W * 0.2 && v.x < W * 0.42 &&
+        this.pickups.every((q) => q.pos.distanceTo(v) > 7));
+      this.addPickup('armor', p, 25, 50);
+      this.addPickup('armor', new THREE.Vector3(W - p.x, 0, p.z), 25, 50);
+    }
+  }
+
   nearestPickup(kind: PickupKind, from: THREE.Vector3): THREE.Vector3 | null {
     let best: Pickup | null = null, bd = Infinity;
     for (const p of this.pickups) {
@@ -524,7 +538,14 @@ export class Game {
       animatePickup(p, this.time);
       for (const a of this.actors) {
         if (!a.alive || Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > 1.1) continue;
-        if (p.kind === 'health') {
+        if (p.kind === 'armor') {
+          if (a.armor >= 50) continue;
+          a.armor = 50;
+          if (a.isPlayer) {
+            this.hud.popup(a.pos, '+50 🛡');
+            this.sfx.pickup('health');
+          }
+        } else if (p.kind === 'health') {
           if (a.hp >= a.maxHp) continue;
           a.hp = Math.min(a.maxHp, a.hp + p.value);
           if (a.isPlayer) {
@@ -540,7 +561,7 @@ export class Game {
           this.sfx.pickup(p.kind);
           this.mode.onPickup?.(this, a, p);
         }
-        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : 0xffd23f);
+        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : 0xffd23f);
         p.active = false;
         p.mesh.visible = false;
         p.respawnAt = this.time + p.respawn;
@@ -590,7 +611,10 @@ export class Game {
 
   private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number): void {
     if (!v.alive || this.time < v.invulnUntil) return;
-    v.hp -= amount;
+    // the vest soaks damage first
+    const soak = Math.min(v.armor, amount);
+    v.armor -= soak;
+    v.hp -= amount - soak;
     v.model.hitFlash();
     v.vel.x += dx * 3;
     v.vel.z += dz * 3;
@@ -675,6 +699,7 @@ export class Game {
     this.hud.setObjectives(this.mode.objectives?.(this) ?? null);
     this.hud.setTimer(this.mode.timeLeft, this.mode.name !== 'Mission');
     this.hud.setHp(p.hp, p.maxHp);
+    this.hud.setArmor(p.armor);
     this.hud.setAmmo(w.ammo, w.mag, w.isReloading() ? w.reloadProgress(now) : -1);
     if (!p.alive && this.endTimer < 0) {
       const back = this.mode.canRespawn(this, p);

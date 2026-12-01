@@ -32,6 +32,7 @@
         <div id="goal"></div>
         <div id="killfeed"></div>
         <div id="center"><div id="centerTitle"></div><div id="centerSub"></div></div>
+        <div id="armor" class="hidden"><div id="armorFill"></div></div>
         <div id="hp"><div id="hpFill"></div><span id="hpText">100</span></div>
         <div id="weapon">
           <div id="weaponName"></div>
@@ -59,32 +60,40 @@
         <div class="version">v0.3 · Prototyp</div>
       </div>
 
-      <!-- Schnelles Spiel -->
+      <!-- Schnelles Spiel (Variante B: Modusliste · Map-Vorschau · Ausrüstung) -->
       <div id="quick" class="screen">
-        <div class="page">
+        <div class="page wide">
           <header class="pagehead">
             <button class="back" data-go="home">‹</button>
             <h1>SCHNELLES SPIEL</h1>
-            <span class="tag">Alles freigeschaltet</span>
+            <span class="tag">5 gegen 5 · alles frei</span>
           </header>
-          <h2>Modus</h2>
-          <div class="grid modes" id="qModes"></div>
-          <h2>Map</h2>
-          <div class="grid maps" id="qMaps"></div>
-          <div class="two">
-            <div>
-              <h2>Bots</h2>
-              <div class="seg" id="qDiffs"></div>
-            </div>
-            <div>
-              <h2>Ausrüstung</h2>
-              <div class="box equip">
-                <div><small>Waffe</small><b id="qLoadout">Sturmgewehr</b></div>
-                <button class="btn" data-go="armory">Waffenkammer</button>
+          <div class="qp">
+            <section class="qp-modes">
+              <h2>Modus</h2>
+              <div id="qModes"></div>
+            </section>
+            <section class="qp-map">
+              <div class="mapview">
+                <canvas id="qMapPreview" width="432" height="288"></canvas>
+                <div class="mapcap"><b id="qMapName"></b><small id="qMapDesc"></small></div>
               </div>
-            </div>
+              <div class="mapchips" id="qMaps"></div>
+              <div class="modeinfo box"><b id="qModeName"></b><small id="qModeDesc"></small></div>
+            </section>
+            <section class="qp-load">
+              <h2>Ausrüstung</h2>
+              <div class="box loadout">
+                <small>Deine Waffe</small>
+                <b id="qLoadout">Sturmgewehr</b>
+                <div id="qWeaponStats"></div>
+                <button class="btn" data-go="armory">Waffe wechseln</button>
+              </div>
+              <h2>Gegner</h2>
+              <div class="seg" id="qDiffs"></div>
+              <button class="cta" id="quickStart">START</button>
+            </section>
           </div>
-          <button class="cta" id="quickStart">LOS GEHT'S</button>
         </div>
       </div>
 

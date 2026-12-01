@@ -24,6 +24,8 @@ export class Hud {
   private centerSub = $('centerSub');
   private hpFill = $('hpFill');
   private hpText = $('hpText');
+  private armorEl = $('armor');
+  private armorFill = $('armorFill');
   private weaponName = $('weaponName');
   private ammo = $('ammo');
   private reloadBar = $('reloadBar');
@@ -101,6 +103,14 @@ export class Hud {
     const s = Math.ceil(sec);
     this.text(this.timer, 'timer', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
     this.timer.classList.toggle('urgent', countdown && s <= 30);
+  }
+
+  setArmor(v: number): void {
+    const key = String(Math.ceil(v));
+    if (this.last.armor === key) return;
+    this.last.armor = key;
+    this.armorEl.classList.toggle('hidden', v <= 0);
+    this.armorFill.style.width = `${(v / 50) * 100}%`;
   }
 
   setHp(hp: number, max: number): void {

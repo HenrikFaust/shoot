@@ -196,6 +196,7 @@ export class Actor {
   facing = 0;
   hp = 100;
   maxHp = 100;
+  armor = 0;
   speedMul = 1;
   alive = true;
   respawnAt = 0;

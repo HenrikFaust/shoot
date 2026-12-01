@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type PickupKind = 'health' | 'money' | 'intel';
+export type PickupKind = 'health' | 'armor' | 'money' | 'intel';
 
 export interface Pickup {
   kind: PickupKind;
@@ -35,7 +35,7 @@ function cube(c: number, sx: number, sy: number, sz: number, x = 0, y = 0, z = 0
   return m;
 }
 
-const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, money: 0x7bed9f, intel: 0xffd23f };
+const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, armor: 0x4f93ff, money: 0x7bed9f, intel: 0xffd23f };
 
 export function buildPickupMesh(kind: PickupKind): THREE.Group {
   const g = new THREE.Group();
@@ -46,6 +46,13 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
     item.add(cube(0xe53935, 0.18, 0.62, 0.62, 0, 0, 0, false));
     item.add(cube(0xe53935, 0.6, 0.02, 0.18, 0, 0.31, 0, false));
     item.add(cube(0xe53935, 0.18, 0.02, 0.6, 0, 0.31, 0, false));
+  } else if (kind === 'armor') {
+    // blocky vest: body, shoulder straps, front plate
+    item.add(cube(0x2f6fe4, 0.7, 0.62, 0.3));
+    item.add(cube(0x2f6fe4, 0.18, 0.2, 0.3, -0.24, 0.38, 0));
+    item.add(cube(0x2f6fe4, 0.18, 0.2, 0.3, 0.24, 0.38, 0));
+    item.add(cube(0x9fc4ff, 0.42, 0.3, 0.05, 0, 0.02, 0.16, false));
+    item.add(cube(0x1b3f8f, 0.72, 0.08, 0.32, 0, -0.18, 0, false));
   } else if (kind === 'money') {
     item.add(cube(0x3fb950, 0.75, 0.16, 0.42, 0, -0.1, 0));
     item.add(cube(0x56d364, 0.75, 0.16, 0.42, 0.05, 0.07, 0.03));
