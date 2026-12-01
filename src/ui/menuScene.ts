@@ -85,9 +85,10 @@ export class MenuScene {
     // platform with glowing edge
     s.add(boxMesh(0xe9eef5, 3.6, 0.4, 3.6, 0, 0.2, 0));
     const glow = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.08, 3.7), new THREE.MeshBasicMaterial({ color: 0xff9f1c }));
-    glow.position.y = 0.36;
+    // band sits fully below the platform top: coplanar faces were z-fighting (flicker)
+    glow.position.y = 0.28;
     s.add(glow);
-    s.add(boxMesh(0xffffff, 3.3, 0.1, 3.3, 0, 0.45, 0));
+    s.add(boxMesh(0xffffff, 3.3, 0.1, 3.3, 0, 0.46, 0));
 
     this.hero.root.position.set(0, 0.5, 0);
     this.hero.root.rotation.y = -0.8;
