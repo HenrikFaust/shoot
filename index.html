@@ -23,6 +23,7 @@
           <button id="reloadBtn" aria-label="Nachladen">↻</button>
         </div>
         <button id="pauseBtn" aria-label="Pause">❚❚</button>
+        <div id="objectives" class="hidden"></div>
         <div id="scorebar">
           <div class="score blue" id="scoreA">0</div>
           <div id="timer">5:00</div>
@@ -52,11 +53,10 @@
           </div>
         </div>
         <nav class="mainnav">
-          <button class="navbtn primary" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Missionen · Geld · Upgrades</small></button>
-          <button class="navbtn" data-go="quick"><b>SCHNELLES SPIEL</b><small>Alle Modi frei · ohne Leveln</small></button>
-          <button class="navbtn" data-go="armory"><b>WAFFENKAMMER</b><small>Waffen ansehen und verbessern</small></button>
+          <button class="navbtn primary" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Story-Missionen · Geld · Upgrades</small></button>
+          <button class="navbtn" data-go="quick"><b>SCHNELLES SPIEL</b><small>5 gegen 5 · alle Modi und Waffen frei</small></button>
         </nav>
-        <div class="version">v0.2 · Prototyp</div>
+        <div class="version">v0.3 · Prototyp</div>
       </div>
 
       <!-- Schnelles Spiel -->
@@ -77,8 +77,11 @@
               <div class="seg" id="qDiffs"></div>
             </div>
             <div>
-              <h2>Waffe</h2>
-              <div class="seg wrap" id="qWeapons"></div>
+              <h2>Ausrüstung</h2>
+              <div class="box equip">
+                <div><small>Waffe</small><b id="qLoadout">Sturmgewehr</b></div>
+                <button class="btn" data-go="armory">Waffenkammer</button>
+              </div>
             </div>
           </div>
           <button class="cta" id="quickStart">LOS GEHT'S</button>
@@ -96,7 +99,8 @@
               <div class="chip money">$ <b class="cMoney">0</b></div>
             </div>
           </header>
-          <div class="rankbar"><div id="rankFill"></div></div>
+          <div class="story box"><small class="kicker" id="campTitle"></small><p id="campIntro"></p>
+            <div class="rankbar"><div id="rankFill"></div></div></div>
           <div class="camp">
             <div>
               <h2>Missionen</h2>
@@ -123,7 +127,10 @@
           <p id="briefStory"></p>
           <div class="facts" id="briefFacts"></div>
           <h2>Aufgaben</h2>
+          <ul class="tasks plain" id="briefObjectives"></ul>
+          <h2>Sterne</h2>
           <ul class="tasks" id="briefTasks"></ul>
+          <p class="small" id="briefWeapon"></p>
           <button class="cta" id="briefStart">MISSION STARTEN</button>
           <button class="ghost" id="briefBack">Zurück</button>
         </div>
@@ -134,7 +141,8 @@
         <header class="pagehead floating">
           <button class="back" id="armoryBack">‹</button>
           <h1>WAFFENKAMMER</h1>
-          <div class="chips"><div class="chip money">$ <b class="cMoney">0</b></div></div>
+          <span class="tag" id="armoryTag"></span>
+          <div class="chips" id="armoryMoney"><div class="chip money">$ <b class="cMoney">0</b></div></div>
         </header>
         <div id="rackLabels"></div>
         <p class="hint floating-hint">Tippe eine Waffe an</p>
@@ -168,8 +176,8 @@
           <div id="endScore"></div>
           <div id="endStars"></div>
           <div class="stats">
-            <div><small>Kills</small><b id="endKills">0</b></div>
-            <div><small>Tode</small><b id="endDeaths">0</b></div>
+            <div><small id="endKillsLabel">Kills</small><b id="endKills">0</b></div>
+            <div><small id="endDeathsLabel">Tode</small><b id="endDeaths">0</b></div>
             <div class="campOnly"><small>Geld</small><b id="endMoney">+0</b></div>
             <div class="campOnly"><small>XP</small><b id="endXp">+0</b></div>
           </div>

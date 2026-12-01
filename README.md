@@ -16,21 +16,20 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 - **PC:** WASD laufen · Maus zielen · Linksklick schießen · R nachladen · Esc Pause
 - **Handy:** linker Daumen laufen · rechter Daumen zielen und schießen · kurz rechts tippen = Auto-Schuss auf den nächsten Gegner
 
-## Stand (v0.2)
+## Stand (v0.3)
 
-- **Hauptmenü** als 3D-Lobby mit deinem Soldaten
-- **Kampagne:** 8 Missionen mit je 3 Sternen, Geld, Rang, Upgrades (Leben, Tempo, Waffenlevel), Waffen kaufen
-- **Schnelles Spiel:** alle Modi, Maps und Waffen sofort frei, ohne Leveln
-- **Waffenkammer:** Waffen hängen an der Wand, jede hat eine eigene Detailseite
-- **Modi:** Team-Deathmatch, Zonenkontrolle, Waffenleiter, Letzter Block
-- **Maps:** Sandsturm, Hafenbecken, Altstadt
-- 4 Bot-Stufen, 5 Waffen
+- **Heller Roblox-Look:** Figuren mit Gesicht, Mützen/Helmen und Kanten, detailliertere Waffen
+- **Hauptmenü** wie bei CoD: Kampagne und Schnelles Spiel, 3D-Lobby auf einer Baseplate
+- **Kampagne „Operation Blockfall“:** 8 Story-Missionen allein gegen die Rote Ziegel-Bande. Aufgaben wie Sammeln, Ausschalten, Überleben, Boss besiegen, Abholpunkt erreichen. Start mit Pistole, Geld einsammeln, 3 Sterne (erfüllen, schnell, alles Geld), Upgrades und eigene Waffenkammer
+- **Schnelles Spiel:** 5 gegen 5, alle Modi, Maps und Waffen frei, eigene Waffenkammer zum Auswählen
+- **Modi:** Team-Deathmatch (20 Kills), Flaggenangriff, Zonenkontrolle, Waffenleiter, Letzter Block
+- **Maps:** Dune, Cargo, Palermo – mit Healpacks auf der Map
 
 ## Fahrplan
 
-1. Modi Sabotage, Flaggenangriff, Goldrausch, Boden ist Lava
+1. Modi Sabotage, Goldrausch, Boden ist Lava
 2. Skins und Figuren-Editor
-3. Mehr Missionen und Maps
+3. Sounds und Musik (z. B. Kenney-Pakete)
 4. Third-Person-Kamera als Option
 5. PWA und App Store (Capacitor)
 

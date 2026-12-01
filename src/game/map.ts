@@ -210,8 +210,25 @@ export class GameMap {
     const col = new THREE.Color();
     const pos = (i: number, y: number) =>
       m.makeTranslation((i % this.w + 0.5) * TILE, y, (((i / this.w) | 0) + 0.5) * TILE);
-    const inst = (geo: THREE.BufferGeometry, list: number[], y: number, color: (i: number) => THREE.Color) => {
+    const outline = new THREE.LineBasicMaterial({ color: 0x1a1c24, transparent: true, opacity: 0.45 });
+    const inst = (geo: THREE.BufferGeometry, list: number[], y: number, color: (i: number) => THREE.Color, edges = false) => {
       if (!list.length) return;
+      if (edges) {
+        // one merged line mesh outlines every block of this type
+        const e = new THREE.EdgesGeometry(geo).getAttribute('position').array as Float32Array;
+        const out = new Float32Array(e.length * list.length);
+        list.forEach((i, n) => {
+          const ox = (i % this.w + 0.5) * TILE, oz = (((i / this.w) | 0) + 0.5) * TILE;
+          for (let k = 0; k < e.length; k += 3) {
+            out[n * e.length + k] = e[k] + ox;
+            out[n * e.length + k + 1] = e[k + 1] + y;
+            out[n * e.length + k + 2] = e[k + 2] + oz;
+          }
+        });
+        const lg = new THREE.BufferGeometry();
+        lg.setAttribute('position', new THREE.BufferAttribute(out, 3));
+        scene.add(new THREE.LineSegments(lg, outline));
+      }
       const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
       list.forEach((i, n) => {
         im.setMatrixAt(n, pos(i, y));
@@ -222,12 +239,12 @@ export class GameMap {
     };
     const [wh, ws, wl] = th.wall;
     inst(new THREE.BoxGeometry(TILE, WALL_H, TILE), byType[1], WALL_H / 2,
-      () => col.setHSL(wh, ws, wl + (Math.random() - 0.5) * 0.06));
+      () => col.setHSL(wh, ws, wl + (Math.random() - 0.5) * 0.06), true);
     // darker wall caps give the blocks a cartoon outline from above
     inst(new THREE.BoxGeometry(TILE * 1.001, 0.12, TILE * 1.001), byType[1], WALL_H + 0.06,
       () => col.setHSL(wh, ws, wl + 0.12));
     inst(new THREE.BoxGeometry(TILE * 0.9, CRATE_H, TILE * 0.9), byType[2], CRATE_H / 2,
-      () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08));
+      () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08), true);
     inst(new THREE.BoxGeometry(TILE * 0.66, CRATE_H * 0.12, TILE * 0.92), byType[2], CRATE_H * 0.5,
       () => col.set(th.crate).offsetHSL(0, 0, -0.12));
     const contColor = (i: number) => {
@@ -235,7 +252,7 @@ export class GameMap {
       const k = (Math.floor(x / 3) * 7 + Math.floor(z / 2) * 3) % th.containers.length;
       return col.set(th.containers[k]);
     };
-    inst(new THREE.BoxGeometry(TILE, CONTAINER_H, TILE), byType[3], CONTAINER_H / 2, contColor);
+    inst(new THREE.BoxGeometry(TILE, CONTAINER_H, TILE), byType[3], CONTAINER_H / 2, contColor, true);
     inst(new THREE.BoxGeometry(TILE * 1.02, 0.25, TILE * 0.3), byType[3], CONTAINER_H * 0.75,
       (i) => contColor(i).offsetHSL(0, 0, -0.15));
     inst(new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10), byType[4], 0.65,

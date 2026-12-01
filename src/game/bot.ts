@@ -43,6 +43,7 @@ export class BotBrain {
   private seenAt = 0;
   private lastSeen: Vector3 | null = null;
   private goal: Vector3 | null = null;
+  private goalAt = 0;
   private strafe = 1;
   private strafeAt = 0;
   private aimOff = 0;
@@ -105,7 +106,13 @@ export class BotBrain {
       const ux = (best.pos.x - a.pos.x) / bestD;
       const uz = (best.pos.z - a.pos.z) / bestD;
       const pref = Math.min(w.def.range * 0.55, 16);
-      if (bestD > pref + 2) {
+      const urgent = g.mode.botUrgent?.(g, a) ?? null;
+      if (urgent) {
+        if (this.steerTo(urgent, now, g)) {
+          mx += this.dir.x * 1.6;
+          mz += this.dir.z * 1.6;
+        }
+      } else if (bestD > pref + 2) {
         if (this.steerTo(best.pos, now, g)) {
           mx += this.dir.x;
           mz += this.dir.z;
@@ -122,7 +129,21 @@ export class BotBrain {
       mz += ux * this.strafe * 0.8;
     } else {
       a.wantFire = false;
+      if (this.goal && now > this.goalAt + 6) this.goal = null;
+      const urgent = g.mode.botUrgent?.(g, a);
+      if (urgent && (!this.goal || this.goal.distanceToSquared(urgent) > 4)) {
+        this.goal = urgent.clone();
+        this.goalAt = now;
+      }
+      if (!this.goal && a.hp < a.maxHp * 0.45) {
+        const hp = g.nearestPickup('health', a.pos);
+        if (hp && hp.distanceTo(a.pos) < 30) {
+          this.goal = hp.clone();
+          this.goalAt = now;
+        }
+      }
       if (!this.goal) {
+        this.goalAt = now;
         if (this.lastSeen) {
           this.goal = this.lastSeen;
           this.lastSeen = null;

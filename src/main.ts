@@ -11,8 +11,8 @@ import { MAPS, mapById } from './game/maps';
 import { MODES } from './game/modes';
 import { loadSave, rankInfo, writeSave } from './save';
 import {
-  HP_PER_LEVEL, MAX_LEVEL, MISSIONS, Mission, SPEED_PER_LEVEL, WEAPON_PRICES,
-  applyOutcome, missionOutcome, missionUnlocked, upgradeCost, weaponUpgradeCost,
+  CAMPAIGN_INTRO, CAMPAIGN_TITLE, HP_PER_LEVEL, MAX_LEVEL, MISSIONS, Mission, SPEED_PER_LEVEL, WEAPON_PRICES,
+  applyOutcome, missionOutcome, missionUnlocked, starTexts, upgradeCost, weaponUpgradeCost,
 } from './campaign';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -40,6 +40,8 @@ const camp = save.campaign;
 let game: Game | null = null;
 let screen: Screen = 'home';
 let armoryFrom: Screen = 'home';
+/** quick play picks any weapon; the campaign buys and levels them */
+let armoryCtx: 'quick' | 'campaign' = 'campaign';
 let weaponId = 'pistol';
 let briefMission = 0;
 let lastMatch: { opts: MatchOptions; mission: Mission | null } | null = null;
@@ -72,7 +74,11 @@ function go(to: Screen) {
   renderChips();
   if (to === 'quick') renderQuick();
   if (to === 'campaign') renderCampaign();
-  if (to === 'armory') renderArmoryLabels(true);
+  if (to === 'armory') {
+    renderArmoryLabels(true);
+    $('armoryTag').textContent = armoryCtx === 'quick' ? 'Schnelles Spiel · alles frei' : 'Kampagne · kaufen & verbessern';
+    $('armoryMoney').classList.toggle('hidden', armoryCtx === 'quick');
+  }
   if (to === 'weaponPage') renderWeaponPage();
 }
 
@@ -81,7 +87,10 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     sfx.unlock();
     sfx.ui();
     const to = el.dataset.go as Screen;
-    if (to === 'armory' && screen !== 'weaponPage') armoryFrom = screen;
+    if (to === 'armory' && screen !== 'weaponPage') {
+      armoryFrom = screen;
+      armoryCtx = screen === 'quick' ? 'quick' : 'campaign';
+    }
     go(to);
   });
 });
@@ -132,7 +141,7 @@ function renderQuick() {
     maps.appendChild(b);
   }
   seg($('qDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderQuick(); });
-  seg($('qWeapons'), WEAPONS.map((w) => ({ id: w.id, label: w.name })), q.weapon, (id) => { q.weapon = id; persist(); renderQuick(); });
+  $('qLoadout').textContent = weaponById(q.weapon).name;
 }
 
 $('quickStart').addEventListener('click', () => {
@@ -149,6 +158,8 @@ function stars(n: number) {
 function renderCampaign() {
   const { progress } = rankInfo(camp.xp);
   $('rankFill').style.width = `${progress * 100}%`;
+  $('campTitle').textContent = CAMPAIGN_TITLE;
+  $('campIntro').textContent = CAMPAIGN_INTRO;
   const list = $('missions');
   list.innerHTML = '';
   let nextMarked = false;
@@ -159,9 +170,8 @@ function renderCampaign() {
     const isNext = unlocked && got === 0 && !nextMarked;
     if (isNext) nextMarked = true;
     b.className = 'mission' + (unlocked ? '' : ' locked') + (isNext ? ' next' : '');
-    const mode = MODES.find((x) => x.id === m.mode)!;
     b.innerHTML = `<div class="no">${i + 1}</div><div class="mi"><b>${unlocked ? esc(m.name) : '🔒 Gesperrt'}</b>` +
-      `<small>${esc(mode.name)} · ${esc(mapById(m.map).name)} · ${esc(DIFFICULTIES.find((d) => d.id === m.difficulty)!.name)}</small></div>` +
+      `<small>${unlocked ? esc(m.spec.objectives[0].label) + ' · ' : ''}${esc(mapById(m.map).name)} · ${esc(DIFFICULTIES.find((d) => d.id === m.difficulty)!.name)}</small></div>` +
       `<div class="stars">${stars(got)}</div>`;
     if (unlocked) b.onclick = () => { sfx.ui(); openBrief(i); };
     list.appendChild(b);
@@ -212,18 +222,18 @@ function openBrief(i: number) {
   $('briefNo').textContent = `Mission ${i + 1}`;
   $('briefName').textContent = m.name;
   $('briefStory').textContent = m.story;
-  const mode = MODES.find((x) => x.id === m.mode)!;
-  $('briefFacts').innerHTML = [mode.name, mapById(m.map).name, `Bots: ${DIFFICULTIES.find((d) => d.id === m.difficulty)!.name}`,
-    `Belohnung: ${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
-  const tasks = ['Mission gewinnen', `Mindestens ${m.kills} Kills`, m.maxDeaths === 0 ? 'Nicht ausgeschaltet werden' : `Höchstens ${m.maxDeaths}× ausgeschaltet`];
-  $('briefTasks').innerHTML = tasks.map((t, k) => `<li class="${k < got ? 'done' : ''}">${esc(t)}</li>`).join('');
+  $('briefFacts').innerHTML = [`📍 ${mapById(m.map).name}`, `Gegner: ${DIFFICULTIES.find((d) => d.id === m.difficulty)!.name}`,
+    `❤ ${m.spec.lives} Leben`, `Belohnung: ${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
+  $('briefObjectives').innerHTML = m.spec.objectives.map((o, k) => `<li>${k + 1}. ${esc(o.label)}</li>`).join('');
+  $('briefTasks').innerHTML = starTexts(m).map((t, k) => `<li class="${k < got ? 'done' : ''}">${esc(t)}</li>`).join('');
+  $('briefWeapon').textContent = `Ausrüstung: ${weaponById(camp.equipped).name} (Lv ${camp.weapons[camp.equipped]})`;
   $('brief').classList.remove('hidden');
 }
 $('briefBack').addEventListener('click', () => { sfx.ui(); $('brief').classList.add('hidden'); });
 $('briefStart').addEventListener('click', () => {
   const m = MISSIONS[briefMission];
   startMatch({
-    mode: m.mode, map: m.map, difficulty: m.difficulty,
+    mode: 'mission', map: m.map, difficulty: m.difficulty, blue: 1, red: 0, mission: m.spec,
     weapon: camp.equipped,
     weaponLevel: camp.weapons[camp.equipped],
     maxHp: 100 + camp.hpLvl * HP_PER_LEVEL,
@@ -245,7 +255,10 @@ function renderArmoryLabels(rebuild = false) {
       const el = document.createElement('div');
       el.className = 'plate';
       const lvl = camp.weapons[w.id];
-      el.innerHTML = `${esc(w.name)}<small>${lvl > 0 ? `Kampagne Lv ${lvl}${camp.equipped === w.id ? ' · ausgerüstet' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`}</small>`;
+      const sub = armoryCtx === 'quick'
+        ? (save.quick.weapon === w.id ? '✔ ausgewählt' : 'frei')
+        : lvl > 0 ? `Lv ${lvl}${camp.equipped === w.id ? ' · ausgerüstet' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`;
+      el.innerHTML = `${esc(w.name)}<small>${sub}</small>`;
       box.appendChild(el);
       labelEls[w.id] = el;
     }
@@ -281,7 +294,8 @@ canvas.addEventListener('mousemove', (e) => {
 
 function renderWeaponPage() {
   const w = weaponById(weaponId);
-  const lvl = camp.weapons[w.id];
+  const quick = armoryCtx === 'quick';
+  const lvl = quick ? 1 : camp.weapons[w.id];
   $('wpName').textContent = w.name;
   $('wpDesc').textContent = w.desc;
   const base = levelStats(w, 1);
@@ -300,7 +314,25 @@ function renderWeaponPage() {
   }).join('');
 
   const box = $('wpCampaign');
-  box.innerHTML = `<b>Kampagne</b><small>Level und Geld zählen nur in der Kampagne. Im Schnellen Spiel ist jede Waffe frei.</small>`;
+  if (quick) {
+    const sel = save.quick.weapon === w.id;
+    box.innerHTML = `<b>Schnelles Spiel</b><small>Alle Waffen sind frei, ohne Level.</small>`;
+    const b = document.createElement('button');
+    b.className = 'btn ok';
+    b.style.marginTop = '10px';
+    b.style.width = '100%';
+    b.textContent = sel ? '✔ Ausgewählt' : 'Für das Match wählen';
+    b.disabled = sel;
+    b.onclick = () => {
+      save.quick.weapon = w.id;
+      sfx.ui();
+      persist();
+      renderWeaponPage();
+    };
+    box.appendChild(b);
+    return;
+  }
+  box.innerHTML = `<b>Kampagne</b><small>Kaufen und verbessern mit Geld aus den Missionen.</small>`;
   const row = document.createElement('div');
   row.className = 'row';
   const info = document.createElement('div');
@@ -378,6 +410,8 @@ function onEnd(r: MatchResult) {
   $('endTitle').textContent = r.winner === 0 ? 'SIEG!' : r.winner === 1 ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
+  $('endKillsLabel').textContent = 'Kills';
+  $('endDeathsLabel').textContent = 'Tode';
   $('endKills').textContent = String(r.kills);
   $('endDeaths').textContent = String(r.deaths);
   document.querySelectorAll<HTMLElement>('.campOnly').forEach((e) => e.classList.toggle('hidden', !mission));
@@ -391,6 +425,11 @@ function onEnd(r: MatchResult) {
     persist();
     $('endStars').innerHTML = o.stars.map((on, i) => `<i class="${on ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</i>`).join('');
     countUp($('endMoney'), o.money);
+    $('endKillsLabel').textContent = 'Zeit';
+    $('endKills').textContent = `${Math.floor(r.time / 60)}:${String(Math.floor(r.time % 60)).padStart(2, '0')}`;
+    $('endDeathsLabel').textContent = 'Kills';
+    $('endDeaths').textContent = String(r.kills);
+    $('endTitle').textContent = r.winner === 0 ? 'MISSION ERFÜLLT' : 'GESCHEITERT';
     countUp($('endXp'), o.xp);
     $('levelUp').classList.toggle('hidden', rankInfo(camp.xp).rank === before);
   }

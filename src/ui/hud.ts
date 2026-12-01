@@ -31,6 +31,8 @@ export class Hud {
   private crosshair = $('crosshair');
   private vignette = $('vignette');
 
+  private objectives = $('objectives');
+  private scorebar = $('scorebar');
   private floats: Floater[] = [];
   private last: Record<string, string> = {};
   private bannerT = 0;
@@ -78,10 +80,27 @@ export class Hud {
     el.classList.add('bump');
   }
 
-  setTimer(sec: number): void {
+  setObjectives(list: { text: string; done: boolean; active: boolean }[] | null): void {
+    const key = list ? list.map((o) => `${o.text}|${o.done}|${o.active}`).join(';') : '';
+    if (this.last.obj === key) return;
+    this.last.obj = key;
+    this.objectives.classList.toggle('hidden', !list);
+    this.scorebar.classList.toggle('hidden', !!list);
+    this.goal.classList.toggle('hidden', !!list);
+    if (!list) return;
+    this.objectives.innerHTML = '';
+    for (const o of list) {
+      const li = document.createElement('div');
+      li.className = 'obj' + (o.done ? ' done' : '') + (o.active ? ' active' : '');
+      li.textContent = o.text;
+      this.objectives.appendChild(li);
+    }
+  }
+
+  setTimer(sec: number, countdown = true): void {
     const s = Math.ceil(sec);
     this.text(this.timer, 'timer', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
-    this.timer.classList.toggle('urgent', s <= 30);
+    this.timer.classList.toggle('urgent', countdown && s <= 30);
   }
 
   setHp(hp: number, max: number): void {

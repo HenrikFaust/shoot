@@ -51,9 +51,9 @@ export class MenuScene {
 
   constructor() {
     const s = this.scene;
-    s.background = new THREE.Color(0x10141c);
-    s.fog = new THREE.Fog(0x10141c, 14, 40);
-    s.add(new THREE.HemisphereLight(0x9fb7ff, 0x2a2018, 0.9));
+    s.background = new THREE.Color(0x9fd8ff);
+    s.fog = new THREE.Fog(0x9fd8ff, 26, 70);
+    s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.7));
 
     this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'));
     this.buildLobby();
@@ -64,24 +64,30 @@ export class MenuScene {
 
   private buildLobby(): void {
     const s = this.scene;
+    // Roblox-style baseplate with studs
     const floorTex = canvasTexture((g) => {
-      g.fillStyle = '#1b2130';
-      g.fillRect(0, 0, 128, 128);
-      g.strokeStyle = '#252d40';
-      g.lineWidth = 4;
-      g.strokeRect(0, 0, 128, 128);
-    }, 128, [30, 30]);
+      g.fillStyle = '#62b84a';
+      g.fillRect(0, 0, 64, 64);
+      g.fillStyle = '#56a841';
+      g.beginPath();
+      g.arc(32, 32, 14, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#74c95b';
+      g.beginPath();
+      g.arc(30, 30, 11, 0, Math.PI * 2);
+      g.fill();
+    }, 64, [60, 60]);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ map: floorTex }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     s.add(floor);
 
     // platform with glowing edge
-    s.add(boxMesh(0x2b3245, 3.6, 0.4, 3.6, 0, 0.2, 0));
+    s.add(boxMesh(0xe9eef5, 3.6, 0.4, 3.6, 0, 0.2, 0));
     const glow = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.08, 3.7), new THREE.MeshBasicMaterial({ color: 0xff9f1c }));
     glow.position.y = 0.36;
     s.add(glow);
-    s.add(boxMesh(0x343c52, 3.3, 0.1, 3.3, 0, 0.45, 0));
+    s.add(boxMesh(0xffffff, 3.3, 0.1, 3.3, 0, 0.45, 0));
 
     this.hero.root.position.set(0, 0.5, 0);
     this.hero.root.rotation.y = -0.8;
@@ -108,28 +114,30 @@ export class MenuScene {
     barrel.position.set(-3.2, 0.65, 1.4);
     barrel.castShadow = true;
     s.add(barrel);
-    s.add(boxMesh(0x232a3a, 40, 10, 1, 0, 5, -12));
+    // trees and hills in the back
+    for (const [x, z, h] of [[-10, -14, 4], [-4, -16, 5], [5, -15, 4.5], [11, -12, 3.5], [-13, -6, 3.8], [14, -4, 4.2]]) {
+      s.add(boxMesh(0x8b5a2b, 0.6, h, 0.6, x, h / 2, z));
+      s.add(boxMesh(0x3fae49, 2.6, 2.2, 2.6, x, h + 0.8, z));
+    }
+    s.add(boxMesh(0x7fcf6a, 50, 6, 4, 0, 1, -26));
+    s.add(boxMesh(0x6cc45a, 30, 10, 4, -14, 2, -30));
 
-    const key = new THREE.SpotLight(0xffe2b8, 90, 30, 0.5, 0.5, 1.4);
-    key.position.set(4, 9, 7);
-    key.target.position.set(0, 1, 0);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    s.add(key, key.target);
-    const rim = new THREE.PointLight(0x4f93ff, 40, 14);
-    rim.position.set(-3, 4, -3);
-    s.add(rim);
-    const warm = new THREE.PointLight(0xff9f1c, 18, 8);
-    warm.position.set(0, 1, 2.5);
-    s.add(warm);
+    const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    sun.position.set(6, 14, 9);
+    sun.target.position.set(0, 0, 0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    const sc = sun.shadow.camera;
+    sc.left = -12; sc.right = 12; sc.top = 12; sc.bottom = -12;
+    s.add(sun, sun.target);
   }
 
   private buildArmory(): void {
     const s = this.scene, X = ARMORY_X;
     const peg = canvasTexture((g) => {
-      g.fillStyle = '#3b2f26';
+      g.fillStyle = '#d9b48a';
       g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#2a211b';
+      g.fillStyle = '#b48d64';
       for (let y = 8; y < 64; y += 16) for (let x = 8; x < 64; x += 16) g.fillRect(x - 2, y - 2, 4, 4);
     }, 64, [12, 6]);
     const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 0.4), new THREE.MeshLambertMaterial({ map: peg }));
@@ -143,9 +151,9 @@ export class MenuScene {
     s.add(boxMesh(0x6b4423, 0.4, 8, 0.7, X + 8.2, 4, -0.1));
     s.add(boxMesh(0x4a3020, 16, 0.2, 1.6, X, 0.1, 1));
     const planks = canvasTexture((g) => {
-      g.fillStyle = '#5a3d27';
+      g.fillStyle = '#c99a6b';
       g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#4b3220';
+      g.fillStyle = '#b4875a';
       g.fillRect(0, 30, 64, 4);
     }, 64, [12, 12]);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshLambertMaterial({ map: planks }));
@@ -171,7 +179,7 @@ export class MenuScene {
       this.rack.push({ id: def.id, group: holder, base: holder.position.clone() });
     });
 
-    const lamp = new THREE.SpotLight(0xfff1d6, 160, 30, 0.75, 0.6, 1.2);
+    const lamp = new THREE.SpotLight(0xfff1d6, 120, 30, 0.8, 0.6, 1.2);
     lamp.position.set(X, 10, 9);
     lamp.target.position.set(X, 4, 0);
     lamp.castShadow = true;
@@ -181,14 +189,14 @@ export class MenuScene {
 
   private buildViewer(): void {
     const s = this.scene, X = VIEWER_X;
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x2b3245 }));
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0xf1f5fa }));
     ped.position.set(X, 0.4, 0);
     ped.receiveShadow = true;
     s.add(ped);
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.97, 1.97, 0.1, 8), new THREE.MeshBasicMaterial({ color: 0xff9f1c }));
     ring.position.set(X, 0.6, 0);
     s.add(ring);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ color: 0x161b26 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ color: 0xcfe3f5 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(X, 0, 0);
     s.add(floor);

@@ -26,12 +26,12 @@ export interface MapDef {
 export const MAPS: MapDef[] = [
   {
     id: 'sandsturm',
-    name: 'Sandsturm',
-    desc: 'Staubige Wüstenstadt mit engen Gassen',
+    name: 'Dune',
+    desc: 'Wüstenstadt · enge Gassen, Palmen, Sandstein',
     preview: 'linear-gradient(135deg, #f4c97a, #c98b3c)',
     theme: {
-      sky: 0xffd9a0, ground: 0xd9b26f, floorA: '#e8c88c', floorB: '#d9b578',
-      wall: [0.09, 0.42, 0.66], crate: 0x9c6b3a, tree: 'palm', containers: [0xb5651d],
+      sky: 0xbfe3ff, ground: 0xf0cf8a, floorA: '#f6dca6', floorB: '#ecca8c',
+      wall: [0.09, 0.5, 0.74], crate: 0xc98a4b, tree: 'palm', containers: [0xb5651d],
     },
     half: [
       '##################',
@@ -62,13 +62,13 @@ export const MAPS: MapDef[] = [
   },
   {
     id: 'hafen',
-    name: 'Hafenbecken',
-    desc: 'Container-Labyrinth am Wasser',
+    name: 'Cargo',
+    desc: 'Hafen · bunte Container am Wasser',
     preview: 'linear-gradient(135deg, #4aa3df, #c0392b 70%, #f39c12)',
     theme: {
-      sky: 0xa8d8ff, ground: 0x2f7fb5, floorA: '#a3abb5', floorB: '#959ea9',
-      wall: [0.58, 0.08, 0.42], crate: 0x8a6a45, tree: 'tree',
-      containers: [0xc0392b, 0x2e6fb5, 0xe67e22, 0x27ae60, 0xf1c40f, 0x8e44ad],
+      sky: 0xbfe3ff, ground: 0x3fa7e6, floorA: '#d3d9e0', floorB: '#c4cbd4',
+      wall: [0.58, 0.1, 0.62], crate: 0xc98a4b, tree: 'tree',
+      containers: [0xff5a4e, 0x3d8bff, 0xffa53b, 0x3fcf6e, 0xffd23f, 0xa66cff],
     },
     half: [
       '##################',
@@ -99,12 +99,12 @@ export const MAPS: MapDef[] = [
   },
   {
     id: 'altstadt',
-    name: 'Altstadt',
-    desc: 'Backsteinhäuser, Plätze und Hinterhöfe',
+    name: 'Palermo',
+    desc: 'Altstadt · Backstein, Plätze, Hinterhöfe',
     preview: 'linear-gradient(135deg, #b5523b, #6b8e4e)',
     theme: {
-      sky: 0x9fd0ff, ground: 0x5f9e4f, floorA: '#b0a596', floorB: '#a2978a',
-      wall: [0.03, 0.45, 0.47], crate: 0x9c6b3a, tree: 'tree', containers: [0x7f8c8d],
+      sky: 0xbfe3ff, ground: 0x6cc24a, floorA: '#d6cbbb', floorB: '#c8bcab',
+      wall: [0.03, 0.55, 0.58], crate: 0xc98a4b, tree: 'tree', containers: [0x7f8c8d],
     },
     half: [
       '##################',

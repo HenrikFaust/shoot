@@ -9,6 +9,7 @@ import { Hud } from '../ui/hud';
 import { GameMode, createMode } from './modes';
 import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
 import { mapById } from './maps';
+import { Pickup, PickupKind, animatePickup, buildPickupMesh } from './pickups';
 
 export interface MatchOptions {
   mode: string;
@@ -21,6 +22,11 @@ export interface MatchOptions {
   speedMul?: number;
   /** show money popups (campaign only) */
   campaign?: boolean;
+  /** team sizes (default 5 vs 5) */
+  blue?: number;
+  red?: number;
+  /** extra data for the mission mode */
+  mission?: unknown;
 }
 
 export interface MatchResult {
@@ -28,8 +34,10 @@ export interface MatchResult {
   scores: [number, number];
   kills: number;
   deaths: number;
-  /** money picked up from kills (campaign only) */
+  /** money from kills and pickups (campaign only) */
   money: number;
+  time: number;
+  allMoney: boolean;
 }
 
 const BASE_SPEED = 7;
@@ -86,6 +94,8 @@ export class Game {
   private money = 0;
   private campaign: boolean;
   private envHurtAt = 0;
+  readonly pickups: Pickup[] = [];
+  readonly difficultyId: string;
   private camTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GUN_Y);
@@ -103,13 +113,15 @@ export class Game {
     this.difficulty = DIFFICULTIES.find((d) => d.id === opts.difficulty) ?? DIFFICULTIES[1];
     this.campaign = !!opts.campaign;
     this.map = new GameMap(mapById(opts.map));
-    this.mode = createMode(opts.mode);
+    this.mode = createMode(opts.mode, opts.mission);
+    this.difficultyId = this.difficulty.id;
     this.setupScene();
     this.fx = new Effects(this.scene);
 
     const names = shuffle([...BOT_NAMES]);
+    const sizes = [opts.blue ?? TEAM_SIZE, opts.red ?? TEAM_SIZE];
     for (let team = 0; team < 2; team++) {
-      for (let i = 0; i < TEAM_SIZE; i++) {
+      for (let i = 0; i < sizes[team]; i++) {
         const isPlayer = team === 0 && i === 0;
         const def = isPlayer ? weaponById(opts.weapon) : WEAPONS[(Math.random() * WEAPONS.length) | 0];
         const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1);
@@ -126,6 +138,7 @@ export class Game {
     this.player = this.actors[0];
     for (const a of this.actors) this.respawn(a, true);
     this.mode.init(this);
+    this.placeHealthPacks(this.mode.healthPairs);
 
     this.playerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 0.95, 32),
@@ -144,9 +157,9 @@ export class Game {
     const s = this.scene;
     const sky = this.map.def.theme.sky;
     s.background = new THREE.Color(sky);
-    s.fog = new THREE.Fog(sky, 45, 110);
-    s.add(new THREE.HemisphereLight(0xe6f2ff, 0x55606f, 1.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+    s.fog = new THREE.Fog(sky, 60, 140);
+    s.add(new THREE.HemisphereLight(0xffffff, 0x8a7f70, 1.9));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
     const cx = this.map.worldW / 2, cz = this.map.worldH / 2;
     sun.position.set(cx - 22, 45, cz + 28);
     sun.target.position.set(cx, 0, cz);
@@ -186,6 +199,7 @@ export class Game {
     for (const a of this.actors) this.updateActor(a, dt, now);
     this.separate();
     this.updateProjectiles(dt);
+    this.updatePickups();
     this.fx.update(dt);
 
     const p = this.player;
@@ -285,7 +299,7 @@ export class Game {
   private updateActor(a: Actor, dt: number, now: number): void {
     if (a.weapon.update(now) && a.isPlayer) this.sfx.reloadDone();
     if (!a.alive) {
-      if (this.mode.respawns && now >= a.respawnAt && this.endTimer < 0) this.respawn(a, false);
+      if (now >= a.respawnAt && this.endTimer < 0 && this.mode.canRespawn(this, a)) this.respawn(a, false);
       return;
     }
     if (a.brain) a.brain.update(dt, now, this);
@@ -456,6 +470,90 @@ export class Game {
     }
   }
 
+  // ---------------------------------------------------------------- pickups & spawning
+
+  addPickup(kind: PickupKind, pos: THREE.Vector3, respawn = 0, value = 0): Pickup {
+    const mesh = buildPickupMesh(kind);
+    mesh.position.set(pos.x, 0, pos.z);
+    this.scene.add(mesh);
+    const p: Pickup = { kind, pos: pos.clone(), mesh, active: true, respawn, respawnAt: 0, value };
+    this.pickups.push(p);
+    return p;
+  }
+
+  /** Mirrored pairs of health packs, away from the spawns. */
+  private placeHealthPacks(pairs: number): void {
+    const W = this.map.worldW;
+    for (let i = 0; i < pairs; i++) {
+      const p = this.map.randomOpen((v) => v.x > W * 0.15 && v.x < W * 0.45 &&
+        this.pickups.every((q) => q.pos.distanceTo(v) > 8));
+      this.addPickup('health', p, 18, 50);
+      this.addPickup('health', new THREE.Vector3(W - p.x, 0, p.z), 18, 50);
+    }
+  }
+
+  nearestPickup(kind: PickupKind, from: THREE.Vector3): THREE.Vector3 | null {
+    let best: Pickup | null = null, bd = Infinity;
+    for (const p of this.pickups) {
+      if (!p.active || p.kind !== kind) continue;
+      const d = p.pos.distanceToSquared(from);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best ? best.pos : null;
+  }
+
+  private updatePickups(): void {
+    for (const p of this.pickups) {
+      if (!p.active) {
+        if (p.respawn > 0 && this.time >= p.respawnAt) {
+          p.active = true;
+          p.mesh.visible = true;
+        }
+        continue;
+      }
+      animatePickup(p, this.time);
+      for (const a of this.actors) {
+        if (!a.alive || Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > 1.1) continue;
+        if (p.kind === 'health') {
+          if (a.hp >= a.maxHp) continue;
+          a.hp = Math.min(a.maxHp, a.hp + p.value);
+          if (a.isPlayer) {
+            this.hud.popup(a.pos, `+${p.value} ❤`);
+            this.sfx.reloadDone();
+          }
+        } else {
+          if (!a.isPlayer) continue;
+          if (p.kind === 'money') {
+            this.money += p.value;
+            this.hud.popup(a.pos, `+${p.value} $`);
+          }
+          this.sfx.kill();
+          this.mode.onPickup?.(this, a, p);
+        }
+        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : 0xffd23f);
+        p.active = false;
+        p.mesh.visible = false;
+        p.respawnAt = this.time + p.respawn;
+        break;
+      }
+    }
+  }
+
+  /** Add a bot mid-match (mission guards, waves, bosses). */
+  spawnBot(team: 0 | 1, pos: THREE.Vector3, weaponId: string, o: { hp?: number; scale?: number; name?: string } = {}): Actor {
+    const a = new Actor(o.name ?? BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0], team, false, weaponById(weaponId));
+    if (o.scale) a.model.root.scale.setScalar(o.scale);
+    a.maxHp = o.hp ?? 100;
+    a.brain = new BotBrain(a, this.difficulty);
+    this.actors.push(a);
+    this.scene.add(a.model.root, a.hpBar.root);
+    this.respawn(a, true);
+    a.pos.set(pos.x, 0, pos.z);
+    a.facing = Math.random() * Math.PI * 2;
+    a.model.root.position.copy(a.pos);
+    return a;
+  }
+
   /** Damage from the environment (shrinking zone etc.). */
   envDamage(v: Actor, amount: number): void {
     if (!v.alive) return;
@@ -527,7 +625,15 @@ export class Game {
     this.endTimer = 2.6;
     this.timeScale = 0.25;
     const w = this.mode.winner();
-    if (w === 0) {
+    if (this.mode.name === 'Mission') {
+      if (w === 0) {
+        this.hud.banner('MISSION ERFÜLLT', 'Gute Arbeit, Soldat!', 3);
+        this.sfx.win();
+      } else {
+        this.hud.banner('MISSION GESCHEITERT', 'Keine Leben mehr', 3);
+        this.sfx.lose();
+      }
+    } else if (w === 0) {
       this.hud.banner('SIEG!', 'Dein Team hat gewonnen', 3);
       this.sfx.win();
     } else if (w === 1) {
@@ -548,17 +654,21 @@ export class Game {
       kills: p.kills,
       deaths: p.deaths,
       money: this.money,
+      time: this.time,
+      allMoney: this.mode.allMoney?.() ?? false,
     });
   }
 
   private updateHud(now: number): void {
     const p = this.player, w = p.weapon;
     this.hud.setScores(this.mode.scores, this.mode.goalText);
-    this.hud.setTimer(this.mode.timeLeft);
+    this.hud.setObjectives(this.mode.objectives?.(this) ?? null);
+    this.hud.setTimer(this.mode.timeLeft, this.mode.name !== 'Mission');
     this.hud.setHp(p.hp, p.maxHp);
     this.hud.setAmmo(w.ammo, w.mag, w.isReloading() ? w.reloadProgress(now) : -1);
     if (!p.alive && this.endTimer < 0) {
-      this.hud.status('Ausgeschaltet', this.mode.respawns ? `Zurück in ${Math.ceil(p.respawnAt - now)}…` : 'Du schaust deinem Team zu');
+      const back = this.mode.canRespawn(this, p);
+      this.hud.status('Ausgeschaltet', back ? `Zurück in ${Math.max(1, Math.ceil(p.respawnAt - now))}…` : 'Du schaust deinem Team zu');
     } else {
       this.hud.status('', '');
     }
@@ -566,7 +676,7 @@ export class Game {
 
   private updateCamera(dt: number): void {
     let p = this.player;
-    if (!p.alive && !this.mode.respawns) p = this.actors.find((a) => a.alive && a.team === 0) ?? p;
+    if (!p.alive && !this.mode.canRespawn(this, p)) p = this.actors.find((a) => a.alive && a.team === 0) ?? p;
     const lead = this.input.isTouch ? 1.5 : 3;
     const tx = p.pos.x + Math.sin(p.facing) * lead;
     const tz = p.pos.z + Math.cos(p.facing) * lead;

@@ -10,19 +10,27 @@ export const MODEL_SCALE = 1;
 /** height of the gun / bullets above the floor */
 export const GUN_Y = 1.95 * MODEL_SCALE;
 
-const SKINS = [0xffd7a8, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524];
+const SKINS = [0xffd7a8, 0xf5c897, 0xe0a370, 0xc68642, 0x8d5524, 0xffcc4d];
+const HAIR = [0x2b1d14, 0x5a3a22, 0xd9a441, 0x1b1b1b, 0xa0522d];
 const box = new THREE.BoxGeometry(1, 1, 1);
 const barGeo = new THREE.PlaneGeometry(1.3, 0.18);
+/** dark outlines make every block readable (Roblox look) */
+export const edgeGeo = new THREE.EdgesGeometry(box);
+export const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0d12, transparent: true, opacity: 0.55 });
 
-function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) {
+function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, edges = true) {
   const m = new THREE.Mesh(box, mat);
   m.scale.set(sx, sy, sz);
   m.position.set(x, y, z);
   m.castShadow = true;
+  if (edges) m.add(new THREE.LineSegments(edgeGeo, edgeMat));
   return m;
 }
 
-/** Blocky character built from boxes. Faces +z. */
+export type HatStyle = 'helmet' | 'cap' | 'hair' | 'beanie';
+const pick = <T,>(a: readonly T[]) => a[(Math.random() * a.length) | 0];
+
+/** Blocky Roblox-style character built from boxes. Faces +z. */
 export class CharacterModel {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
@@ -38,40 +46,61 @@ export class CharacterModel {
   private flashing = false;
   private gunLen = 1;
 
-  constructor(teamColor: number, weapon: WeaponDef) {
+  constructor(teamColor: number, weapon: WeaponDef, hat: HatStyle = pick(['helmet', 'cap', 'hair', 'beanie'] as const), scale = 1) {
     const shirt = this.mat(teamColor);
-    const skin = this.mat(SKINS[(Math.random() * SKINS.length) | 0]);
-    const pants = this.mat(0x2a2f45);
-    const dark = this.mat(0x1b1d24);
-    const gear = this.mat(new THREE.Color(teamColor).multiplyScalar(0.55).getHex());
+    const skin = this.mat(pick(SKINS));
+    const pants = this.mat(new THREE.Color(teamColor).multiplyScalar(0.35).getHex());
+    const dark = this.mat(0x15171d);
+    const white = this.mat(0xffffff);
+    const gear = this.mat(new THREE.Color(teamColor).multiplyScalar(0.6).getHex());
+    const accent = this.mat(new THREE.Color(teamColor).lerp(new THREE.Color(0xffffff), 0.45).getHex());
 
-    this.legL.position.set(-0.25, 1, 0);
-    this.legL.add(part(pants, 0.46, 1, 0.5, 0, -0.5, 0));
-    this.legR.position.set(0.25, 1, 0);
-    this.legR.add(part(pants, 0.46, 1, 0.5, 0, -0.5, 0));
+    for (const [leg, x] of [[this.legL, -0.26], [this.legR, 0.26]] as const) {
+      leg.position.set(x, 1, 0);
+      leg.add(part(pants, 0.5, 0.82, 0.52, 0, -0.41, 0));
+      leg.add(part(dark, 0.52, 0.2, 0.6, 0, -0.9, 0.04));
+    }
 
-    const torso = part(shirt, 1.05, 1.05, 0.6, 0, 1.52, 0);
-    const head = part(skin, 0.8, 0.8, 0.8, 0, 2.46, 0);
-    const eyeL = part(dark, 0.12, 0.18, 0.04, -0.17, 2.52, 0.41);
-    const eyeR = part(dark, 0.12, 0.18, 0.04, 0.17, 2.52, 0.41);
-    const helmet = part(gear, 0.9, 0.28, 0.9, 0, 2.92, -0.02);
-    const brim = part(gear, 0.9, 0.08, 0.2, 0, 2.8, 0.48);
-    const vest = part(gear, 1.1, 0.5, 0.66, 0, 1.62, 0);
-    const belt = part(dark, 1.08, 0.12, 0.64, 0, 1.06, 0);
+    const torso = part(shirt, 1.06, 1.04, 0.56, 0, 1.52, 0);
+    const stripe = part(accent, 1.08, 0.14, 0.58, 0, 1.78, 0, false);
+    const belt = part(dark, 1.08, 0.12, 0.6, 0, 1.06, 0);
+    const buckle = part(this.mat(0xffd23f), 0.18, 0.1, 0.04, 0, 1.06, 0.31, false);
+    const head = part(skin, 0.84, 0.8, 0.8, 0, 2.46, 0);
+    // face: eyes with highlights + smile
+    const face = new THREE.Group();
+    for (const ex of [-0.17, 0.17]) {
+      face.add(part(dark, 0.13, 0.2, 0.03, ex, 2.53, 0.41, false));
+      face.add(part(white, 0.05, 0.06, 0.03, ex + 0.03, 2.58, 0.425, false));
+    }
+    face.add(part(dark, 0.3, 0.05, 0.03, 0, 2.3, 0.41, false));
+    face.add(part(dark, 0.05, 0.08, 0.03, -0.16, 2.33, 0.41, false));
+    face.add(part(dark, 0.05, 0.08, 0.03, 0.16, 2.33, 0.41, false));
 
-    this.armR.position.set(0.7, 1.95, 0);
-    this.armR.add(part(skin, 0.36, 0.95, 0.36, 0, -0.42, 0));
-    this.armR.rotation.x = -Math.PI / 2;
-    this.armL.position.set(-0.7, 1.95, 0);
-    this.armL.add(part(skin, 0.36, 0.95, 0.36, 0, -0.42, 0));
-    this.armL.rotation.set(-Math.PI / 2, 0, -0.45);
+    const hats: THREE.Object3D[] = [];
+    if (hat === 'helmet') {
+      hats.push(part(gear, 0.94, 0.3, 0.94, 0, 2.94, -0.02), part(gear, 0.94, 0.08, 0.22, 0, 2.81, 0.48));
+    } else if (hat === 'cap') {
+      hats.push(part(shirt, 0.9, 0.22, 0.88, 0, 2.95, 0), part(shirt, 0.86, 0.07, 0.38, 0, 2.86, 0.56), part(white, 0.2, 0.14, 0.03, 0, 2.96, 0.45, false));
+    } else if (hat === 'beanie') {
+      hats.push(part(accent, 0.9, 0.3, 0.9, 0, 2.95, 0), part(gear, 0.92, 0.1, 0.92, 0, 2.82, 0));
+    } else {
+      const hair = this.mat(pick(HAIR));
+      hats.push(part(hair, 0.9, 0.2, 0.88, 0, 2.93, -0.02), part(hair, 0.9, 0.5, 0.18, 0, 2.62, -0.39));
+    }
+
+    for (const [arm, x, rz] of [[this.armR, 0.72, 0], [this.armL, -0.72, -0.45]] as const) {
+      arm.position.set(x, 1.95, 0);
+      arm.add(part(shirt, 0.4, 0.42, 0.4, 0, -0.2, 0));
+      arm.add(part(skin, 0.36, 0.56, 0.36, 0, -0.66, 0));
+      arm.rotation.set(-Math.PI / 2, 0, rz);
+    }
 
     this.gun.position.set(0.4, 1.95, 1);
     this.setWeapon(weapon);
 
-    this.body.add(this.legL, this.legR, torso, vest, belt, head, eyeL, eyeR, helmet, brim, this.armL, this.armR, this.gun);
+    this.body.add(this.legL, this.legR, torso, stripe, belt, buckle, head, face, ...hats, this.armL, this.armR, this.gun);
     this.root.add(this.body);
-    this.root.scale.setScalar(MODEL_SCALE);
+    this.root.scale.setScalar(MODEL_SCALE * scale);
   }
 
   private mat(color: number) {
@@ -91,7 +120,7 @@ export class CharacterModel {
 
   /** distance from the body centre to the muzzle along the facing direction (world units) */
   get muzzleForward(): number {
-    return (0.55 + this.gunLen) * MODEL_SCALE;
+    return (0.55 + this.gunLen) * this.root.scale.x;
   }
 
   kick(): void {

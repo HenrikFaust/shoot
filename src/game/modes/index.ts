@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Actor } from '../actor';
 import type { Game } from '../Game';
+import type { Pickup } from '../pickups';
 import { weaponById } from '../weapons';
 
 export interface ModeInfo {
@@ -13,22 +14,29 @@ export interface ModeInfo {
 }
 
 export const MODES: ModeInfo[] = [
-  { id: 'tdm', name: 'Team-Deathmatch', desc: '5 gegen 5 · erstes Team mit 30 Kills', icon: '⚔️', ready: true },
+  { id: 'tdm', name: 'Team-Deathmatch', desc: '5 gegen 5 · erstes Team mit 20 Kills', icon: '⚔️', ready: true },
+  { id: 'flag', name: 'Flaggenangriff', desc: 'Klau die rote Flagge · 3 Eroberungen', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zonenkontrolle', desc: 'Halte die Zone in der Mitte · 100 Punkte', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Waffenleiter', desc: 'Alle 2 Kills eine neue Waffe', icon: '🔫', ready: true },
   { id: 'last', name: 'Letzter Block', desc: 'Keine Respawns · die Zone schrumpft', icon: '🧱', ready: true },
   { id: 'sabotage', name: 'Sabotage', desc: 'Bombe legen oder entschärfen', icon: '💣', ready: false },
-  { id: 'flag', name: 'Flaggenangriff', desc: 'Flagge klauen und heimbringen', icon: '🚩', ready: false },
   { id: 'gold', name: 'Goldrausch', desc: 'Sammle und halte 10 Goldblöcke', icon: '🟨', ready: false },
   { id: 'lava', name: 'Boden ist Lava', desc: 'Der Boden verschwindet Block für Block', icon: '🌋', ready: false },
 ];
 
+export interface ObjectiveLine {
+  text: string;
+  done: boolean;
+  active: boolean;
+}
+
 export interface GameMode {
   readonly name: string;
   readonly goalText: string;
-  /** do dead characters come back? */
-  readonly respawns: boolean;
+  /** mirrored pairs of respawning health packs */
+  readonly healthPairs: number;
   scores: [number, number];
+  /** shown as the HUD timer */
   timeLeft: number;
   init(g: Game): void;
   onKill(g: Game, by: Actor | null, victim: Actor): void;
@@ -38,17 +46,45 @@ export interface GameMode {
   winner(): -1 | 0 | 1;
   /** where idle bots should head; null = default roaming */
   botGoal(g: Game, a: Actor): THREE.Vector3 | null;
+  canRespawn(g: Game, a: Actor): boolean;
+  /** objective a bot keeps moving to even while fighting (e.g. flag carrier) */
+  botUrgent?(g: Game, a: Actor): THREE.Vector3 | null;
+  /** replaces the score bar with a task list (campaign) */
+  objectives?(g: Game): ObjectiveLine[] | null;
+  onPickup?(g: Game, a: Actor, p: Pickup): void;
+  allMoney?(): boolean;
 }
 
 const compare = (s: [number, number]): -1 | 0 | 1 => (s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1);
 
+function pointInCircle(g: Game, c: THREE.Vector3, r: number): THREE.Vector3 {
+  return g.map.randomOpen((p) => Math.hypot(p.x - c.x, p.z - c.z) < r);
+}
+
+/** Spawn point of a team closest to the map's horizontal middle. */
+function baseOf(g: Game, team: 0 | 1): THREE.Vector3 {
+  const mid = g.map.worldH / 2;
+  return [...g.map.spawns[team]].sort((a, b) => Math.abs(a.z - mid) - Math.abs(b.z - mid))[0].clone();
+}
+
+function groundRing(color: number, r: number, opacity = 0.9): THREE.Mesh {
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(r - 0.3, r, 40),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
+
+// ------------------------------------------------------------------ TDM
+
 class TeamDeathmatch implements GameMode {
   readonly name = 'Team-Deathmatch';
-  readonly limit = 30;
+  readonly limit = 20;
   readonly goalText = `Erstes Team mit ${this.limit} Kills`;
-  readonly respawns = true;
+  readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
-  timeLeft = 300;
+  timeLeft = 240;
   init(): void {}
   onKill(_g: Game, by: Actor | null, victim: Actor): void {
     if (by && by.team !== victim.team) this.scores[by.team]++;
@@ -65,17 +101,152 @@ class TeamDeathmatch implements GameMode {
   botGoal(): THREE.Vector3 | null {
     return null;
   }
+  canRespawn(): boolean {
+    return true;
+  }
 }
 
-function pointInCircle(g: Game, c: THREE.Vector3, r: number): THREE.Vector3 {
-  return g.map.randomOpen((p) => Math.hypot(p.x - c.x, p.z - c.z) < r);
+// ------------------------------------------------------------------ Capture the flag
+
+interface Flag {
+  team: 0 | 1;
+  home: THREE.Vector3;
+  pos: THREE.Vector3;
+  carrier: Actor | null;
+  atHome: boolean;
+  droppedAt: number;
+  mesh: THREE.Group;
 }
+
+class CaptureFlag implements GameMode {
+  readonly name = 'Flaggenangriff';
+  readonly limit = 3;
+  readonly goalText = `Bring die rote Flagge zu deiner Basis · ${this.limit} Eroberungen`;
+  readonly healthPairs = 3;
+  scores: [number, number] = [0, 0];
+  timeLeft = 360;
+  private flags: Flag[] = [];
+  private roles = new Map<Actor, 'attack' | 'defend'>();
+
+  init(g: Game): void {
+    for (const team of [0, 1] as const) {
+      const home = baseOf(g, team);
+      home.x += team === 0 ? 3 : -3;
+      const color = team === 0 ? 0x3b82f6 : 0xef4444;
+      const mesh = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      pole.position.y = 1.6;
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshLambertMaterial({ color: 0xffd23f }));
+      top.position.y = 3.3;
+      // thick cloth so it reads well from the top-down camera
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.7), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.3 }));
+      cloth.position.set(0.86, 2.6, 0);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.25, 12), new THREE.MeshLambertMaterial({ color }));
+      base.position.y = 0.12;
+      for (const m of [pole, top, cloth]) m.castShadow = true;
+      mesh.add(pole, top, cloth, base);
+      mesh.userData.cloth = cloth;
+      g.scene.add(mesh);
+      const pad = groundRing(color, 1.5);
+      pad.position.set(home.x, 0.05, home.z);
+      g.scene.add(pad);
+      this.flags.push({ team, home, pos: home.clone(), carrier: null, atHome: true, droppedAt: 0, mesh });
+    }
+    const n = [0, 0];
+    for (const a of g.actors) if (!a.isPlayer) this.roles.set(a, n[a.team]++ % 2 === 0 ? 'attack' : 'defend');
+  }
+
+  private resetFlag(f: Flag): void {
+    f.carrier = null;
+    f.atHome = true;
+    f.pos.copy(f.home);
+  }
+
+  onKill(): void {}
+
+  update(g: Game, dt: number): void {
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    for (const f of this.flags) {
+      const own = this.flags[f.team];
+      if (f.carrier) {
+        const c = f.carrier;
+        if (!c.alive) {
+          f.carrier = null;
+          f.droppedAt = g.time;
+          if (c.team === 0 || f.team === 0) g.announce('Flagge fallen gelassen!', '');
+        } else {
+          f.pos.copy(c.pos);
+          const ownFlag = this.flags[c.team];
+          if (ownFlag.atHome && c.pos.distanceTo(ownFlag.home) < 2.4) {
+            this.scores[c.team]++;
+            this.resetFlag(f);
+            g.announce(c.team === 0 ? 'EROBERT!' : 'Rot hat erobert!', `${this.scores[0]} : ${this.scores[1]}`);
+          }
+        }
+      } else {
+        for (const a of g.actors) {
+          if (!a.alive || a.pos.distanceTo(f.pos) > 1.4) continue;
+          if (a.team !== f.team) {
+            f.carrier = a;
+            f.atHome = false;
+            if (a.isPlayer) g.announce('Du hast die Flagge!', 'Bring sie zu deiner Basis');
+            else if (f.team === 0) g.announce('Deine Flagge wurde geklaut!', 'Hol sie zurück');
+            break;
+          } else if (!f.atHome) {
+            this.resetFlag(f);
+            if (a.team === 0) g.announce('Flagge zurück!', '');
+            break;
+          }
+        }
+        if (!f.atHome && !f.carrier && g.time - f.droppedAt > 20) this.resetFlag(f);
+      }
+      void own;
+      const y = f.carrier ? 1.2 : 0;
+      f.mesh.position.set(f.pos.x + (f.carrier ? -0.3 : 0), y, f.pos.z);
+      (f.mesh.userData.cloth as THREE.Mesh).rotation.y = Math.sin(g.time * 4 + f.team) * 0.25;
+    }
+  }
+
+  get over(): boolean {
+    return this.scores[0] >= this.limit || this.scores[1] >= this.limit || this.timeLeft <= 0;
+  }
+
+  winner() {
+    return compare(this.scores);
+  }
+
+  botUrgent(_g: Game, a: Actor): THREE.Vector3 | null {
+    const enemy = this.flags[1 - a.team];
+    const own = this.flags[a.team];
+    if (enemy.carrier === a) return own.home;
+    if (own.carrier) return own.carrier.pos;
+    if (!own.atHome) return own.pos;
+    if (this.roles.get(a) === 'attack' && !enemy.carrier) return enemy.pos;
+    return null;
+  }
+
+  botGoal(g: Game, a: Actor): THREE.Vector3 | null {
+    const enemy = this.flags[1 - a.team];
+    const own = this.flags[a.team];
+    if (enemy.carrier === a) return own.home.clone();
+    if (own.carrier) return own.carrier.pos.clone();
+    if (!own.atHome) return own.pos.clone();
+    if (this.roles.get(a) === 'attack') return enemy.carrier ? enemy.carrier.pos.clone() : enemy.pos.clone();
+    return pointInCircle(g, own.home, 7);
+  }
+
+  canRespawn(): boolean {
+    return true;
+  }
+}
+
+// ------------------------------------------------------------------ Zone control
 
 class ZoneControl implements GameMode {
   readonly name = 'Zonenkontrolle';
   readonly limit = 100;
   readonly goalText = `Halte die Zone · ${this.limit} Punkte gewinnen`;
-  readonly respawns = true;
+  readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
   timeLeft = 240;
   private center = new THREE.Vector3();
@@ -88,12 +259,9 @@ class ZoneControl implements GameMode {
     this.center = g.map.centerPoint;
     this.disc = new THREE.Mesh(
       new THREE.CircleGeometry(this.radius, 48),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }),
     );
-    this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(this.radius - 0.35, this.radius, 48),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }),
-    );
+    this.ring = groundRing(0xffffff, this.radius);
     for (const m of [this.disc, this.ring]) {
       m.rotation.x = -Math.PI / 2;
       m.position.set(this.center.x, 0.06, this.center.z);
@@ -133,7 +301,13 @@ class ZoneControl implements GameMode {
   botGoal(g: Game): THREE.Vector3 | null {
     return Math.random() < 0.8 ? pointInCircle(g, this.center, this.radius * 0.8) : null;
   }
+
+  canRespawn(): boolean {
+    return true;
+  }
 }
+
+// ------------------------------------------------------------------ Gun ladder
 
 const LADDER = ['rifle', 'smg', 'shotgun', 'sniper', 'pistol'];
 const KILLS_PER_STEP = 2;
@@ -141,7 +315,7 @@ const KILLS_PER_STEP = 2;
 class GunLadder implements GameMode {
   readonly name = 'Waffenleiter';
   readonly goalText = `Alle ${KILLS_PER_STEP} Kills neue Waffe · wer die Pistole meistert, gewinnt`;
-  readonly respawns = true;
+  readonly healthPairs = 3;
   scores: [number, number] = [1, 1];
   timeLeft = 300;
   private step = new Map<Actor, { lvl: number; kills: number }>();
@@ -185,18 +359,24 @@ class GunLadder implements GameMode {
   botGoal(): THREE.Vector3 | null {
     return null;
   }
+
+  canRespawn(): boolean {
+    return true;
+  }
 }
+
+// ------------------------------------------------------------------ Last block
 
 class LastBlock implements GameMode {
   readonly name = 'Letzter Block';
   readonly goalText = 'Keine Respawns · bleib in der Zone';
-  readonly respawns = false;
+  readonly healthPairs = 2;
   scores: [number, number] = [5, 5];
   timeLeft = 150;
+  radius = 40;
   private elapsed = 0;
   private center = new THREE.Vector3();
   private startR = 40;
-  radius = 40;
   private wall!: THREE.Mesh;
 
   init(g: Game): void {
@@ -216,7 +396,7 @@ class LastBlock implements GameMode {
   update(g: Game, dt: number): void {
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     this.elapsed += dt;
-    const k = Math.min(1, Math.max(0, (this.elapsed - 10) / 100));
+    const k = Math.min(1, Math.max(0, (this.elapsed - 8) / 80));
     this.radius = this.startR + (3 - this.startR) * k;
     this.wall.scale.set(this.radius, 1, this.radius);
     const alive: [number, number] = [0, 0];
@@ -239,13 +419,203 @@ class LastBlock implements GameMode {
   botGoal(g: Game): THREE.Vector3 | null {
     return this.radius < 30 ? pointInCircle(g, this.center, this.radius * 0.6) : null;
   }
+
+  canRespawn(): boolean {
+    return false;
+  }
 }
 
-export function createMode(id: string): GameMode {
+// ------------------------------------------------------------------ Campaign mission
+
+export type Objective =
+  | { type: 'collect'; count: number; label: string }
+  | { type: 'eliminate'; label: string }
+  | { type: 'boss'; label: string }
+  | { type: 'survive'; seconds: number; label: string }
+  | { type: 'reach'; label: string };
+
+export interface MissionSpec {
+  guards: number;
+  guardWeapons: string[];
+  waves?: { every: number; size: number };
+  boss?: { hp: number; weapon: string };
+  objectives: Objective[];
+  moneyPickups: number;
+  healthPacks: number;
+  lives: number;
+}
+
+class MissionMode implements GameMode {
+  readonly name = 'Mission';
+  readonly goalText = '';
+  readonly healthPairs = 0;
+  scores: [number, number] = [0, 0];
+  timeLeft = 0;
+  private step = 0;
+  private collected = 0;
+  private moneyGot = 0;
+  private lives: number;
+  private done = false;
+  private failed = false;
+  private survived = 0;
+  private waveAt = 0;
+  private posts = new Map<Actor, THREE.Vector3>();
+  private hunters = new Set<Actor>();
+  private boss: Actor | null = null;
+  private extraction = new THREE.Vector3();
+  private beacon = new THREE.Group();
+
+  constructor(private spec: MissionSpec) {
+    this.lives = spec.lives;
+  }
+
+  init(g: Game): void {
+    const W = g.map.worldW;
+    const start = g.player.pos.clone();
+    const away = (min: number) => (p: THREE.Vector3) => p.x > W * 0.3 && p.distanceTo(start) > min;
+    for (let i = 0; i < this.spec.guards; i++) {
+      const pos = g.map.randomOpen(away(16));
+      const a = g.spawnBot(1, pos, this.spec.guardWeapons[i % this.spec.guardWeapons.length]);
+      this.posts.set(a, pos);
+    }
+    if (this.spec.boss) {
+      const pos = baseOf(g, 1);
+      this.boss = g.spawnBot(1, pos, this.spec.boss.weapon, { hp: this.spec.boss.hp, scale: 1.45, name: 'Boss Klotzkopf' });
+      this.posts.set(this.boss, pos);
+    }
+    const spaced = (min: number, filter: (p: THREE.Vector3) => boolean) =>
+      g.map.randomOpen((p) => filter(p) && g.pickups.every((q) => q.pos.distanceTo(p) > min));
+    const intel = this.spec.objectives.find((o) => o.type === 'collect');
+    if (intel && intel.type === 'collect') {
+      for (let i = 0; i < intel.count; i++) g.addPickup('intel', spaced(10, away(14)));
+    }
+    for (let i = 0; i < this.spec.moneyPickups; i++) g.addPickup('money', spaced(5, (p) => p.distanceTo(start) > 6), 0, 25);
+    for (let i = 0; i < this.spec.healthPacks; i++) g.addPickup('health', spaced(8, (p) => p.distanceTo(start) > 10), 0, 50);
+
+    this.extraction = baseOf(g, 1);
+    const ring = groundRing(0x5fe08a, 2.5);
+    ring.position.y = 0.06;
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.4, 2.4, 14, 32, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x5fe08a, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    pillar.position.y = 7;
+    this.beacon.add(ring, pillar);
+    this.beacon.position.set(this.extraction.x, 0, this.extraction.z);
+    this.beacon.visible = false;
+    g.scene.add(this.beacon);
+  }
+
+  private get current(): Objective | undefined {
+    return this.spec.objectives[this.step];
+  }
+
+  private advance(g: Game): void {
+    this.step++;
+    const next = this.current;
+    if (!next) {
+      this.done = true;
+      return;
+    }
+    g.announce('Aufgabe erledigt!', next.label);
+    if (next.type === 'survive') this.waveAt = g.time + 2;
+  }
+
+  onKill(_g: Game, _by: Actor | null, victim: Actor): void {
+    if (victim.isPlayer) {
+      this.lives--;
+      if (this.lives <= 0) this.failed = true;
+    }
+  }
+
+  onPickup(_g: Game, _a: Actor, p: Pickup): void {
+    if (p.kind === 'intel') this.collected++;
+    if (p.kind === 'money') this.moneyGot++;
+  }
+
+  allMoney(): boolean {
+    return this.moneyGot >= this.spec.moneyPickups;
+  }
+
+  update(g: Game, dt: number): void {
+    this.timeLeft += dt;
+    const o = this.current;
+    this.beacon.visible = o?.type === 'reach';
+    if (this.beacon.visible) this.beacon.rotation.y += dt;
+    if (!o || this.failed) return;
+    const reds = g.actors.filter((a) => a.team === 1);
+    switch (o.type) {
+      case 'collect':
+        if (this.collected >= o.count) this.advance(g);
+        break;
+      case 'eliminate':
+        if (reds.every((a) => !a.alive)) this.advance(g);
+        break;
+      case 'boss':
+        if (this.boss && !this.boss.alive) this.advance(g);
+        break;
+      case 'survive':
+        this.survived += dt;
+        if (g.time > this.waveAt) {
+          this.waveAt = g.time + (this.spec.waves?.every ?? 15);
+          const size = this.spec.waves?.size ?? 3;
+          for (let i = 0; i < size; i++) {
+            const s = g.map.spawns[1][(Math.random() * g.map.spawns[1].length) | 0];
+            const a = g.spawnBot(1, s, this.spec.guardWeapons[i % this.spec.guardWeapons.length]);
+            this.hunters.add(a);
+          }
+        }
+        if (this.survived >= o.seconds) this.advance(g);
+        break;
+      case 'reach':
+        if (g.player.alive && g.player.pos.distanceTo(this.extraction) < 2.6) this.advance(g);
+        break;
+    }
+  }
+
+  get over(): boolean {
+    return this.done || this.failed;
+  }
+
+  winner(): -1 | 0 | 1 {
+    return this.done ? 0 : 1;
+  }
+
+  botGoal(g: Game, a: Actor): THREE.Vector3 | null {
+    if (this.hunters.has(a) && g.player.alive) return g.player.pos.clone();
+    const post = this.posts.get(a);
+    return post ? pointInCircle(g, post, 6) : null;
+  }
+
+  canRespawn(_g: Game, a: Actor): boolean {
+    return a.isPlayer && this.lives > 0 && !this.done;
+  }
+
+  objectives(g: Game): ObjectiveLine[] {
+    const lines = this.spec.objectives.map((o, i) => {
+      let text = o.label;
+      if (i === this.step) {
+        if (o.type === 'collect') text += ` (${this.collected}/${o.count})`;
+        if (o.type === 'eliminate') {
+          const reds = g.actors.filter((a) => a.team === 1);
+          text += ` (${reds.filter((a) => !a.alive).length}/${reds.length})`;
+        }
+        if (o.type === 'survive') text += ` (${Math.max(0, Math.ceil(o.seconds - this.survived))} s)`;
+      }
+      return { text, done: i < this.step, active: i === this.step };
+    });
+    lines.push({ text: `Leben: ${'❤'.repeat(Math.max(0, this.lives))}`, done: false, active: false });
+    return lines;
+  }
+}
+
+export function createMode(id: string, mission?: unknown): GameMode {
   switch (id) {
+    case 'flag': return new CaptureFlag();
     case 'zone': return new ZoneControl();
     case 'ladder': return new GunLadder();
     case 'last': return new LastBlock();
+    case 'mission': return new MissionMode(mission as MissionSpec);
     default: return new TeamDeathmatch();
   }
 }
