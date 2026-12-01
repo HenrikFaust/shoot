@@ -29,9 +29,13 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 
 1. Modi Sabotage, Goldrausch, Boden ist Lava
 2. Skins und Figuren-Editor
-3. Sounds und Musik (z. B. Kenney-Pakete)
+3. Musik
 4. Third-Person-Kamera als Option
 5. PWA und App Store (Capacitor)
+
+## Sounds
+
+Treffer, Explosionen, Schritte und Menü-Klicks stammen aus den Kenney-Paketen *Impact Sounds*, *Interface Sounds* und *Sci-fi Sounds* (CC0, www.kenney.nl). Schüsse werden im Browser erzeugt.
 
 ## Technik
 

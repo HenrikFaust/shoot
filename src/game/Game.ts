@@ -94,6 +94,7 @@ export class Game {
   private money = 0;
   private campaign: boolean;
   private envHurtAt = 0;
+  private stepT = 0;
   readonly pickups: Pickup[] = [];
   readonly difficultyId: string;
   private camTarget = new THREE.Vector3();
@@ -328,7 +329,15 @@ export class Game {
 
     a.model.root.position.copy(a.pos);
     a.model.root.rotation.y = a.facing;
-    a.model.update(dt, Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED);
+    const speed01 = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
+    a.model.update(dt, speed01);
+    if (a.isPlayer && speed01 > 0.35) {
+      this.stepT -= dt * speed01;
+      if (this.stepT <= 0) {
+        this.stepT = 0.3;
+        this.sfx.step();
+      }
+    }
     a.model.root.visible = now > a.invulnUntil || Math.floor(now * 14) % 2 === 0;
   }
 
@@ -444,6 +453,7 @@ export class Game {
         p.life -= s;
         if (this.map.solidAt(p.x, p.z)) {
           this.fx.sparks(p.x - p.dx * 0.2, GUN_Y, p.z - p.dz * 0.2, p.color, 5);
+          if (p.owner.isPlayer || Math.random() < 0.3) this.sfx.wallHit(this.volumeAt(new THREE.Vector3(p.x, 0, p.z)) * (p.owner.isPlayer ? 1.4 : 1));
           dead = true;
           break;
         }
@@ -519,7 +529,7 @@ export class Game {
           a.hp = Math.min(a.maxHp, a.hp + p.value);
           if (a.isPlayer) {
             this.hud.popup(a.pos, `+${p.value} ❤`);
-            this.sfx.reloadDone();
+            this.sfx.pickup('health');
           }
         } else {
           if (!a.isPlayer) continue;
@@ -527,7 +537,7 @@ export class Game {
             this.money += p.value;
             this.hud.popup(a.pos, `+${p.value} $`);
           }
-          this.sfx.kill();
+          this.sfx.pickup(p.kind);
           this.mode.onPickup?.(this, a, p);
         }
         this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : 0xffd23f);
@@ -605,7 +615,7 @@ export class Game {
     v.respawnAt = this.time + RESPAWN_TIME;
     v.model.root.visible = false;
     this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
-    this.sfx.death(this.volumeAt(v.pos));
+    this.sfx.death(this.volumeAt(v.pos), v.model.root.scale.x > 1.2);
     if (by) by.kills++;
     if (this.endTimer < 0) this.mode.onKill(this, by, v);
     this.hud.killfeed(by, v, by ? by.weapon.def.name : 'Zone');

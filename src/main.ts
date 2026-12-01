@@ -85,8 +85,9 @@ function go(to: Screen) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     sfx.unlock();
-    sfx.ui();
     const to = el.dataset.go as Screen;
+    if (el.classList.contains('back')) sfx.back();
+    else sfx.ui();
     if (to === 'armory' && screen !== 'weaponPage') {
       armoryFrom = screen;
       armoryCtx = screen === 'quick' ? 'quick' : 'campaign';
@@ -95,7 +96,7 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   });
 });
 $('armoryBack').addEventListener('click', () => {
-  sfx.ui();
+  sfx.back();
   go(armoryFrom === 'armory' || armoryFrom === 'weaponPage' ? 'home' : armoryFrom);
 });
 
@@ -113,7 +114,7 @@ function seg(el: HTMLElement, items: { id: string; label: string }[], current: s
     const b = document.createElement('button');
     b.textContent = it.label;
     b.className = it.id === current ? 'selected' : '';
-    b.onclick = () => { sfx.ui(); pick(it.id); };
+    b.onclick = () => { sfx.select(); pick(it.id); };
     el.appendChild(b);
   }
 }
@@ -128,7 +129,7 @@ function renderQuick() {
     const b = document.createElement('button');
     b.className = 'card' + (m.ready ? '' : ' soon') + (q.mode === m.id ? ' selected' : '');
     b.innerHTML = `<div class="icon">${m.icon}</div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>${m.ready ? '' : '<span class="badge">In Arbeit</span>'}`;
-    if (m.ready) b.onclick = () => { sfx.ui(); q.mode = m.id; persist(); renderQuick(); };
+    if (m.ready) b.onclick = () => { sfx.select(); q.mode = m.id; persist(); renderQuick(); };
     modes.appendChild(b);
   }
   const maps = $('qMaps');
@@ -137,7 +138,7 @@ function renderQuick() {
     const b = document.createElement('button');
     b.className = 'card map' + (q.map === m.id ? ' selected' : '');
     b.innerHTML = `<div class="thumb" style="background:${m.preview}"></div><div><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></div>`;
-    b.onclick = () => { sfx.ui(); q.map = m.id; persist(); renderQuick(); };
+    b.onclick = () => { sfx.select(); q.map = m.id; persist(); renderQuick(); };
     maps.appendChild(b);
   }
   seg($('qDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderQuick(); });
@@ -205,7 +206,7 @@ function renderCampaign() {
       btn.onclick = () => {
         camp.money -= cost;
         camp[r.key]++;
-        sfx.kill();
+        sfx.buy();
         persist();
         renderCampaign();
       };
@@ -229,7 +230,7 @@ function openBrief(i: number) {
   $('briefWeapon').textContent = `Ausrüstung: ${weaponById(camp.equipped).name} (Lv ${camp.weapons[camp.equipped]})`;
   $('brief').classList.remove('hidden');
 }
-$('briefBack').addEventListener('click', () => { sfx.ui(); $('brief').classList.add('hidden'); });
+$('briefBack').addEventListener('click', () => { sfx.back(); $('brief').classList.add('hidden'); });
 $('briefStart').addEventListener('click', () => {
   const m = MISSIONS[briefMission];
   startMatch({
@@ -346,7 +347,7 @@ function renderWeaponPage() {
     action.onclick = () => {
       camp.money -= price;
       camp.weapons[w.id] = 1;
-      sfx.win();
+      sfx.buy();
       persist();
       renderWeaponPage();
     };
@@ -363,7 +364,7 @@ function renderWeaponPage() {
       action.onclick = () => {
         camp.money -= cost;
         camp.weapons[w.id]++;
-        sfx.kill();
+        sfx.buy();
         persist();
         renderWeaponPage();
       };

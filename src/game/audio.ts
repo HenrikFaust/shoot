@@ -1,6 +1,29 @@
-/** Tiny synthesized sound effects (no audio files needed). */
+/** Kenney CC0 samples in public/sfx (see LICENSE-kenney.txt). */
+const SAMPLES: Record<string, string[]> = {
+  hit: ['impactPunch_medium_000', 'impactPunch_medium_001', 'impactPunch_medium_002'],
+  hurt: ['impactPunch_heavy_000', 'impactPunch_heavy_001'],
+  wall: ['impactGeneric_light_000', 'impactGeneric_light_001', 'impactGeneric_light_002'],
+  step: ['footstep_concrete_000', 'footstep_concrete_001', 'footstep_concrete_002', 'footstep_concrete_003'],
+  pop: ['explosionCrunch_000', 'explosionCrunch_001', 'explosionCrunch_002'],
+  boom: ['lowFrequency_explosion_000'],
+  kill: ['confirmation_001'],
+  buy: ['confirmation_002'],
+  click: ['click_001', 'click_002'],
+  select: ['select_003'],
+  back: ['back_002', 'back_003'],
+  reload: ['switch_003', 'switch_005'],
+  reloadDone: ['toggle_001', 'toggle_002'],
+  health: ['maximize_006'],
+  money: ['maximize_008'],
+  intel: ['select_006'],
+  error: ['error_004'],
+};
+
+/** Synthesized shots plus Kenney samples for everything else (falls back to synth). */
 export class Sfx {
   private ctx: AudioContext | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  private loading = false;
   private master!: GainNode;
   private noise!: AudioBuffer;
   muted = false;
@@ -19,6 +42,39 @@ export class Sfx {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     void this.ctx.resume();
+    if (!this.loading) {
+      this.loading = true;
+      void this.loadSamples(this.ctx);
+    }
+  }
+
+  private async loadSamples(ctx: AudioContext): Promise<void> {
+    const names = [...new Set(Object.values(SAMPLES).flat())];
+    await Promise.all(names.map(async (n) => {
+      try {
+        const res = await fetch(`${import.meta.env.BASE_URL}sfx/${n}.ogg`);
+        if (!res.ok) return;
+        this.buffers.set(n, await ctx.decodeAudioData(await res.arrayBuffer()));
+      } catch {
+        /* browser can't decode ogg: synth fallback stays */
+      }
+    }));
+  }
+
+  /** Plays a random variant of a sample group; false if not available. */
+  private sample(group: string, vol: number, rateJitter = 0.08): boolean {
+    const ctx = this.ready();
+    if (!ctx) return false;
+    const list = SAMPLES[group].map((n) => this.buffers.get(n)).filter((b): b is AudioBuffer => !!b);
+    if (!list.length) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = list[(Math.random() * list.length) | 0];
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * rateJitter;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g).connect(this.master);
+    src.start();
+    return true;
   }
 
   private ready(): AudioContext | null {
@@ -68,35 +124,67 @@ export class Sfx {
   }
 
   hit(): void {
-    this.tone('square', 1400, 900, 0.08, 0.05);
+    this.tone('square', 1400, 900, 0.05, 0.05);
+    this.sample('hit', 0.6);
   }
 
   kill(): void {
-    this.tone('sine', 880, 880, 0.22, 0.12);
-    this.tone('sine', 1320, 1320, 0.22, 0.18, 0.07);
+    if (!this.sample('kill', 0.55, 0)) {
+      this.tone('sine', 880, 880, 0.22, 0.12);
+      this.tone('sine', 1320, 1320, 0.22, 0.18, 0.07);
+    }
   }
 
   hurt(): void {
-    this.tone('sawtooth', 220, 80, 0.16, 0.16);
+    if (!this.sample('hurt', 0.8)) this.tone('sawtooth', 220, 80, 0.16, 0.16);
   }
 
-  death(vol: number): void {
+  death(vol: number, big = false): void {
     if (vol < 0.03) return;
-    this.hiss('lowpass', 1400, 120, 0.5 * vol, 0.35);
-    this.tone('square', 300, 60, 0.12 * vol, 0.25);
+    if (big) this.sample('boom', vol);
+    if (!this.sample('pop', 0.9 * vol)) {
+      this.hiss('lowpass', 1400, 120, 0.5 * vol, 0.35);
+      this.tone('square', 300, 60, 0.12 * vol, 0.25);
+    }
+  }
+
+  wallHit(vol: number): void {
+    if (vol > 0.05) this.sample('wall', 0.35 * vol, 0.2);
+  }
+
+  step(): void {
+    this.sample('step', 0.22, 0.12);
+  }
+
+  pickup(kind: 'health' | 'money' | 'intel'): void {
+    if (!this.sample(kind, 0.7, 0)) this.kill();
   }
 
   reload(): void {
-    this.hiss('highpass', 2500, 4000, 0.18, 0.04);
+    if (!this.sample('reload', 0.6, 0)) this.hiss('highpass', 2500, 4000, 0.18, 0.04);
   }
 
   reloadDone(): void {
-    this.hiss('highpass', 1800, 3000, 0.25, 0.05);
-    this.tone('square', 500, 300, 0.05, 0.04, 0.05);
+    if (!this.sample('reloadDone', 0.6, 0)) {
+      this.hiss('highpass', 1800, 3000, 0.25, 0.05);
+      this.tone('square', 500, 300, 0.05, 0.04, 0.05);
+    }
   }
 
   ui(): void {
-    this.tone('triangle', 600, 900, 0.12, 0.07);
+    if (!this.sample('click', 0.6, 0)) this.tone('triangle', 600, 900, 0.12, 0.07);
+  }
+
+  select(): void {
+    if (!this.sample('select', 0.6, 0)) this.ui();
+  }
+
+  back(): void {
+    if (!this.sample('back', 0.6, 0)) this.ui();
+  }
+
+  buy(): void {
+    if (!this.sample('buy', 0.7, 0)) this.win();
   }
 
   win(): void {
