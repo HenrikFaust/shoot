@@ -127,6 +127,18 @@ export class CharacterModel {
     this.recoil = 1;
   }
 
+  private ghosted = false;
+
+  /** Half see-through while hiding in a bush. */
+  setGhost(on: boolean): void {
+    if (on === this.ghosted) return;
+    this.ghosted = on;
+    for (const m of this.mats) {
+      m.transparent = on;
+      m.opacity = on ? 0.45 : 1;
+    }
+  }
+
   hitFlash(): void {
     this.flashT = 0.1;
   }
@@ -174,7 +186,7 @@ export class HpBar {
   }
 
   update(a: Actor, cam: THREE.Camera): void {
-    this.root.visible = a.alive && !a.isPlayer;
+    this.root.visible = a.alive && !a.isPlayer && (a.team === 0 || a.visible[0]);
     if (!this.root.visible) return;
     this.root.position.set(a.pos.x, 3.3, a.pos.z);
     this.root.quaternion.copy(cam.quaternion);
@@ -197,6 +209,13 @@ export class Actor {
   hp = 100;
   maxHp = 100;
   armor = 0;
+  /** jump-pad flight in progress */
+  jump: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number } | null = null;
+  jumpCooldown = 0;
+  inBush = false;
+  lastShot = -10;
+  /** can team 0 / team 1 currently see this character? */
+  readonly visible: [boolean, boolean] = [true, true];
   speedMul = 1;
   alive = true;
   respawnAt = 0;

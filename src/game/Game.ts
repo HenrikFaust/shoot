@@ -10,6 +10,7 @@ import { GameMode, createMode } from './modes';
 import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
 import { mapById } from './maps';
 import { Pickup, PickupKind, animatePickup, buildPickupMesh } from './pickups';
+import { Minimap } from '../ui/minimap';
 
 export interface MatchOptions {
   mode: string;
@@ -27,7 +28,18 @@ export interface MatchOptions {
   red?: number;
   /** extra data for the mission mode */
   mission?: unknown;
+  settings?: GameSettings;
 }
+
+export interface GameSettings {
+  shake: boolean;
+  damageNumbers: boolean;
+  minimap: boolean;
+  shadows: boolean;
+}
+
+const STREAK_NAMES: Record<number, string> = { 3: 'KILL-SERIE', 5: 'NICHT ZU STOPPEN', 8: 'UNAUFHALTSAM', 12: 'LEGENDÄR' };
+const MULTI_NAMES = ['', '', 'DOPPEL-KILL', 'DREIFACH-KILL', 'VIERFACH-KILL', 'MEGA-KILL'];
 
 export interface MatchResult {
   winner: -1 | 0 | 1;
@@ -95,6 +107,12 @@ export class Game {
   private campaign: boolean;
   private envHurtAt = 0;
   private stepT = 0;
+  private settings: GameSettings = { shake: true, damageNumbers: true, minimap: true, shadows: true };
+  private sun!: THREE.DirectionalLight;
+  private minimap: Minimap | null = null;
+  private streak = 0;
+  private multi = 0;
+  private multiAt = 0;
   readonly pickups: Pickup[] = [];
   readonly difficultyId: string;
   private camTarget = new THREE.Vector3();
@@ -115,6 +133,7 @@ export class Game {
     this.campaign = !!opts.campaign;
     this.map = new GameMap(mapById(opts.map));
     this.mode = createMode(opts.mode, opts.mission);
+    if (opts.settings) this.settings = { ...opts.settings };
     this.difficultyId = this.difficulty.id;
     this.setupScene();
     this.fx = new Effects(this.scene);
@@ -155,6 +174,8 @@ export class Game {
     this.hud.reset();
     this.hud.setWeapon(this.player.weapon.def.name);
     this.hud.banner(this.mode.name, this.mode.goalText, 2.2);
+    this.minimap = new Minimap(this.hud.minimapCanvas, this);
+    this.hud.showMinimap(this.settings.minimap);
   }
 
   private setupScene(): void {
@@ -167,7 +188,8 @@ export class Game {
     const cx = this.map.worldW / 2, cz = this.map.worldH / 2;
     sun.position.set(cx - 22, 45, cz + 28);
     sun.target.position.set(cx, 0, cz);
-    sun.castShadow = true;
+    sun.castShadow = this.settings.shadows;
+    this.sun = sun;
     const size = this.input.isTouch ? 1024 : 2048;
     sun.shadow.mapSize.set(size, size);
     const sc = sun.shadow.camera;
@@ -191,6 +213,7 @@ export class Game {
       this.time += dt;
       this.update(dt, dtReal);
     }
+    this.minimap?.draw();
     this.updateCamera(dtReal);
     for (const a of this.actors) a.hpBar.update(a, this.camera);
     this.hud.update(dtReal, this.camera);
@@ -202,6 +225,7 @@ export class Game {
     this.handlePlayerInput(now);
     for (const a of this.actors) this.updateActor(a, dt, now);
     this.separate();
+    this.updateVisibility();
     this.updateProjectiles(dt);
     this.updatePickups();
     this.fx.update(dt);
@@ -261,7 +285,7 @@ export class Game {
   private aimAssist(p: Actor, ang: number, cone: number): number {
     let best = ang, bestD = cone;
     for (const o of this.actors) {
-      if (!o.alive || o.team === p.team) continue;
+      if (!o.alive || o.team === p.team || !o.visible[p.team]) continue;
       const dist = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
       if (dist > p.weapon.def.range) continue;
       const a = Math.atan2(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
@@ -277,7 +301,7 @@ export class Game {
   private nearestVisibleEnemy(p: Actor, range: number): Actor | null {
     let best: Actor | null = null, bestD = range;
     for (const o of this.actors) {
-      if (!o.alive || o.team === p.team) continue;
+      if (!o.alive || o.team === p.team || !o.visible[p.team]) continue;
       const dist = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
       if (dist < bestD && this.map.lineOfSight(p.pos.x, p.pos.z, o.pos.x, o.pos.z)) {
         best = o;
@@ -307,6 +331,11 @@ export class Game {
       return;
     }
     if (a.brain) a.brain.update(dt, now, this);
+    a.jumpCooldown = Math.max(0, a.jumpCooldown - dt);
+    if (a.jump) {
+      this.updateJump(a, dt, now);
+      return;
+    }
 
     const w = a.weapon;
     const speed = BASE_SPEED * a.speedMul * (a.brain ? a.brain.d.speedMul : 1) * w.def.moveMul * (w.isReloading() ? 0.85 : 1);
@@ -322,6 +351,12 @@ export class Game {
     a.pos.x += a.vel.x * dt;
     a.pos.z += a.vel.z * dt;
     this.map.collideCircle(a.pos, RADIUS);
+    const target = a.jumpCooldown <= 0 ? this.map.jumpAt(a.pos.x, a.pos.z) : null;
+    if (target) {
+      a.jump = { from: a.pos.clone(), to: target.clone(), t: 0, dur: 0.75 };
+      if (a.isPlayer) this.sfx.reload();
+      this.fx.sparkle(a.pos, 0xffd23f);
+    }
 
     if (a.wantReload) {
       if (w.startReload(now) && a.isPlayer) this.sfx.reload();
@@ -400,6 +435,7 @@ export class Game {
     const w = a.weapon;
     if (!w.canFire(now)) return;
     w.fire(now);
+    a.lastShot = now;
     const def = w.def;
     const f = a.facing, sx = Math.sin(f), sz = Math.cos(f);
     const fwd = a.model.muzzleForward, side = 0.34;
@@ -417,7 +453,7 @@ export class Game {
     this.fx.muzzle(mx, GUN_Y, mz, f, def.color);
     a.model.kick();
     this.sfx.shot(def.pitch, this.volumeAt(a.pos));
-    if (a.isPlayer) this.shake = Math.min(1.2, this.shake + def.shake);
+    if (a.isPlayer) this.addShake(def.shake);
   }
 
   private volumeAt(pos: THREE.Vector3): number {
@@ -456,6 +492,12 @@ export class Game {
         dist -= s;
         p.life -= s;
         if (this.map.solidAt(p.x, p.z)) {
+          const broke = this.map.damageCrate(p.x, p.z, p.damage);
+          if (broke) {
+            const c = new THREE.Vector3(Math.floor(p.x / 2) * 2 + 1, 0, Math.floor(p.z / 2) * 2 + 1);
+            this.fx.burst(c, [this.map.def.theme.crate, 0x8b5a2b, 0xe8b56f], 30, 6);
+            this.sfx.death(this.volumeAt(c));
+          }
           this.fx.sparks(p.x - p.dx * 0.2, GUN_Y, p.z - p.dz * 0.2, p.color, 5);
           if (p.owner.isPlayer || Math.random() < 0.3) this.sfx.wallHit(this.volumeAt(new THREE.Vector3(p.x, 0, p.z)) * (p.owner.isPlayer ? 1.4 : 1));
           dead = true;
@@ -481,6 +523,65 @@ export class Game {
       } else {
         p.mesh.position.set(p.x, GUN_Y, p.z);
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- feel & visibility
+
+  applySettings(s: GameSettings): void {
+    this.settings = { ...s };
+    this.sun.castShadow = s.shadows;
+    this.hud.showMinimap(s.minimap);
+  }
+
+  private addShake(v: number): void {
+    if (this.settings.shake) this.shake = Math.min(1.2, this.shake + v);
+  }
+
+  /** Multi-kills within 3 s and kill streaks without dying. */
+  private countStreak(): void {
+    this.streak++;
+    this.multi = this.time - this.multiAt < 3 ? this.multi + 1 : 1;
+    this.multiAt = this.time;
+    const text = this.multi >= 2 ? MULTI_NAMES[Math.min(this.multi, 5)] : STREAK_NAMES[this.streak];
+    if (!text) return;
+    const sub = this.multi >= 2 ? `${this.streak} Kills in Folge` : `${this.streak} Kills ohne zu sterben`;
+    this.hud.streak(text, sub);
+    this.sfx.streak(Math.min(this.multi >= 2 ? this.multi : 2, 5));
+  }
+
+  /** Bushes hide you unless you shoot or an enemy stands right next to you. */
+  private updateVisibility(): void {
+    for (const a of this.actors) {
+      a.inBush = a.alive && !a.jump && this.map.bushAt(a.pos.x, a.pos.z);
+      const revealed = this.time - a.lastShot < 1;
+      for (const team of [0, 1] as const) {
+        if (a.team === team || !a.inBush || revealed) {
+          a.visible[team] = true;
+          continue;
+        }
+        a.visible[team] = this.actors.some((o) => o.alive && o.team === team && o.pos.distanceTo(a.pos) < 2.8);
+      }
+      a.model.setGhost(a.team === 0 && a.inBush);
+      if (a.team === 1 && a.alive) a.model.root.visible = a.model.root.visible && a.visible[0];
+    }
+  }
+
+  private updateJump(a: Actor, dt: number, now: number): void {
+    const j = a.jump!;
+    j.t += dt / j.dur;
+    const k = Math.min(1, j.t);
+    a.pos.lerpVectors(j.from, j.to, k);
+    a.vel.set(0, 0, 0);
+    if (a.wantFire) this.tryFire(a, now);
+    a.model.root.position.set(a.pos.x, Math.sin(k * Math.PI) * 3.2, a.pos.z);
+    a.model.root.rotation.y = a.facing;
+    a.model.update(dt, 0);
+    if (k >= 1) {
+      a.jump = null;
+      a.jumpCooldown = 1;
+      a.model.root.position.y = 0;
+      this.fx.sparkle(a.pos, 0xffd23f);
     }
   }
 
@@ -619,13 +720,13 @@ export class Game {
     v.vel.x += dx * 3;
     v.vel.z += dz * 3;
     if (by.isPlayer) {
-      this.hud.damageNumber(v.pos, amount, v.hp <= 0);
+      if (this.settings.damageNumbers) this.hud.damageNumber(v.pos, amount, v.hp <= 0);
       this.hud.hitMarker();
       this.sfx.hit();
     }
     if (v.isPlayer) {
       this.hud.hurt();
-      this.shake = Math.min(1.2, this.shake + 0.35);
+      this.addShake(0.35);
       this.sfx.hurt();
     }
     v.brain?.alert(by.pos);
@@ -636,6 +737,7 @@ export class Game {
     v.alive = false;
     v.hp = 0;
     v.deaths++;
+    if (v.isPlayer) this.streak = 0;
     v.respawnAt = this.time + RESPAWN_TIME;
     v.model.root.visible = false;
     this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
@@ -649,7 +751,8 @@ export class Game {
         this.hud.popup(v.pos, `+${MONEY_PER_KILL} $`);
       }
       this.sfx.kill();
-      this.shake = Math.min(1.2, this.shake + 0.25);
+      this.addShake(0.25);
+      this.countStreak();
     }
   }
 

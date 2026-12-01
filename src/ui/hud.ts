@@ -34,6 +34,9 @@ export class Hud {
   private vignette = $('vignette');
 
   private objectives = $('objectives');
+  readonly minimapCanvas = $('minimap') as HTMLCanvasElement;
+  private streakEl = $('streak');
+  private streakT = 0;
   private scorebar = $('scorebar');
   private floats: Floater[] = [];
   private last: Record<string, string> = {};
@@ -97,6 +100,21 @@ export class Hud {
       li.textContent = o.text;
       this.objectives.appendChild(li);
     }
+  }
+
+  showMinimap(on: boolean): void {
+    this.minimapCanvas.classList.toggle('hidden', !on);
+    document.body.classList.toggle('has-minimap', on);
+  }
+
+  streak(title: string, sub: string): void {
+    this.streakEl.innerHTML = `<b></b><small></small>`;
+    this.streakEl.querySelector('b')!.textContent = title;
+    this.streakEl.querySelector('small')!.textContent = sub;
+    this.streakEl.classList.remove('show');
+    void this.streakEl.offsetWidth;
+    this.streakEl.classList.add('show');
+    this.streakT = 2;
   }
 
   setTimer(sec: number, countdown = true): void {
@@ -229,6 +247,8 @@ export class Hud {
       if (this.bannerT <= 0) this.center.className = '';
     }
 
+    this.streakT -= dt;
+    if (this.streakT <= 0) this.streakEl.classList.remove('show');
     this.hurtT = Math.max(0, this.hurtT - dt);
     const vig = Math.max(this.hurtT / 0.35, this.lowHp ? 0.35 + Math.sin(performance.now() / 180) * 0.1 : 0);
     this.vignette.style.opacity = String(vig);

@@ -73,7 +73,7 @@ export class BotBrain {
     let best: Actor | null = null;
     let bestD = Infinity;
     for (const o of g.actors) {
-      if (!o.alive || o.team === a.team) continue;
+      if (!o.alive || o.team === a.team || !o.visible[a.team]) continue;
       const dist = Math.hypot(o.pos.x - a.pos.x, o.pos.z - a.pos.z);
       if (dist > d.sight || dist >= bestD) continue;
       if (g.map.lineOfSight(a.pos.x, a.pos.z, o.pos.x, o.pos.z)) {

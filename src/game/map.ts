@@ -7,8 +7,18 @@ const WALL_H = 2.2;
 const CRATE_H = 1.3;
 const CONTAINER_H = 2.5;
 
-/** cell types: 0 empty, 1 wall, 2 crate, 3 container, 4 barrel, 5 tree */
-const CELL: Record<string, number> = { '#': 1, c: 2, k: 3, b: 4, p: 5 };
+/** cell types: 0 empty, 1 wall, 2 crate, 3 container, 4 barrel, 5 tree, 6 bush, 7 jump pad */
+const CELL: Record<string, number> = { '#': 1, c: 2, k: 3, b: 4, p: 5, h: 6, j: 7 };
+const SOLID = (c: number) => c >= 1 && c <= 5;
+const CRATE_HP = 70;
+
+interface Crate {
+  hp: number;
+  n: number;
+  body: THREE.InstancedMesh;
+  band: THREE.InstancedMesh;
+  line: THREE.LineSegments;
+}
 
 export class GameMap {
   readonly w: number;
@@ -16,6 +26,8 @@ export class GameMap {
   readonly spawns: [THREE.Vector3[], THREE.Vector3[]] = [[], []];
   private cells: Uint8Array;
   private open: number[] = [];
+  private crates = new Map<number, Crate>();
+  private jumpTargets = new Map<number, THREE.Vector3>();
 
   constructor(readonly def: MapDef) {
     const rows = def.half.map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
@@ -54,7 +66,39 @@ export class GameMap {
   }
 
   solidAt(wx: number, wz: number): boolean {
-    return this.cell(Math.floor(wx / TILE), Math.floor(wz / TILE)) !== 0;
+    return SOLID(this.cell(Math.floor(wx / TILE), Math.floor(wz / TILE)));
+  }
+
+  bushAt(wx: number, wz: number): boolean {
+    return this.cell(Math.floor(wx / TILE), Math.floor(wz / TILE)) === 6;
+  }
+
+  /** Jump pad under this point: returns where it throws you. */
+  jumpAt(wx: number, wz: number): THREE.Vector3 | null {
+    const x = Math.floor(wx / TILE), z = Math.floor(wz / TILE);
+    if (this.cell(x, z) !== 7) return null;
+    const c = this.center(x, z);
+    if (Math.hypot(c.x - wx, c.z - wz) > 0.8) return null;
+    return this.jumpTargets.get(z * this.w + x) ?? null;
+  }
+
+  /** Bullet hit on a crate. Returns true if it broke. */
+  damageCrate(wx: number, wz: number, dmg: number): boolean | null {
+    const x = Math.floor(wx / TILE), z = Math.floor(wz / TILE);
+    const i = z * this.w + x;
+    const c = this.crates.get(i);
+    if (!c || this.cells[i] !== 2) return null;
+    c.hp -= dmg;
+    if (c.hp > 0) return false;
+    this.cells[i] = 0;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    c.body.setMatrixAt(c.n, zero);
+    c.band.setMatrixAt(c.n, zero);
+    c.body.instanceMatrix.needsUpdate = true;
+    c.band.instanceMatrix.needsUpdate = true;
+    c.line.visible = false;
+    this.crates.delete(i);
+    return true;
   }
 
   center(x: number, z: number): THREE.Vector3 {
@@ -69,7 +113,7 @@ export class GameMap {
     const z1 = Math.floor((p.z + r) / TILE);
     for (let z = z0; z <= z1; z++) {
       for (let x = x0; x <= x1; x++) {
-        if (this.cell(x, z) === 0) continue;
+        if (!SOLID(this.cell(x, z))) continue;
         const minX = x * TILE, maxX = minX + TILE, minZ = z * TILE, maxZ = minZ + TILE;
         const cx = Math.min(Math.max(p.x, minX), maxX);
         const cz = Math.min(Math.max(p.z, minZ), maxZ);
@@ -112,7 +156,7 @@ export class GameMap {
   findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
     const sx = Math.floor(from.x / TILE), sz = Math.floor(from.z / TILE);
     const gx = Math.floor(to.x / TILE), gz = Math.floor(to.z / TILE);
-    if (this.cell(gx, gz) !== 0) return [];
+    if (SOLID(this.cell(gx, gz))) return [];
     if (sx === gx && sz === gz) return [to.clone()];
     const W = this.w, N = W * this.h;
     const g = new Float32Array(N).fill(Infinity);
@@ -142,8 +186,8 @@ export class GameMap {
         for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dz) continue;
           const nx = cx + dx, nz = cz + dz;
-          if (this.cell(nx, nz) !== 0) continue;
-          if (dx && dz && (this.cell(cx + dx, cz) !== 0 || this.cell(cx, cz + dz) !== 0)) continue;
+          if (SOLID(this.cell(nx, nz))) continue;
+          if (dx && dz && (SOLID(this.cell(cx + dx, cz)) || SOLID(this.cell(cx, cz + dz)))) continue;
           const ni = nz * W + nx;
           if (closed[ni]) continue;
           const ng = g[cur] + (dx && dz ? 1.414 : 1);
@@ -205,15 +249,15 @@ export class GameMap {
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const byType: number[][] = [[], [], [], [], [], []];
+    const byType: number[][] = [[], [], [], [], [], [], [], []];
     this.cells.forEach((c, i) => byType[c].push(i));
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
     const pos = (i: number, y: number) =>
       m.makeTranslation((i % this.w + 0.5) * TILE, y, (((i / this.w) | 0) + 0.5) * TILE);
     const outline = new THREE.LineBasicMaterial({ color: 0x1a1c24, transparent: true, opacity: 0.45 });
-    const inst = (geo: THREE.BufferGeometry, list: number[], y: number, color: (i: number) => THREE.Color, edges = false) => {
-      if (!list.length) return;
+    const inst = (geo: THREE.BufferGeometry, list: number[], y: number, color: (i: number) => THREE.Color, edges = false): THREE.InstancedMesh | null => {
+      if (!list.length) return null;
       if (edges) {
         // one merged line mesh outlines every block of this type
         const e = new THREE.EdgesGeometry(geo).getAttribute('position').array as Float32Array;
@@ -237,6 +281,7 @@ export class GameMap {
       });
       im.castShadow = im.receiveShadow = true;
       scene.add(im);
+      return im;
     };
     const [wh, ws, wl] = th.wall;
     inst(new THREE.BoxGeometry(TILE, WALL_H, TILE), byType[1], WALL_H / 2,
@@ -244,10 +289,19 @@ export class GameMap {
     // darker wall caps give the blocks a cartoon outline from above
     inst(new THREE.BoxGeometry(TILE * 1.001, 0.12, TILE * 1.001), byType[1], WALL_H + 0.06,
       () => col.setHSL(wh, ws, wl + 0.12));
-    inst(new THREE.BoxGeometry(TILE * 0.9, CRATE_H, TILE * 0.9), byType[2], CRATE_H / 2,
-      () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08), true);
-    inst(new THREE.BoxGeometry(TILE * 0.66, CRATE_H * 0.12, TILE * 0.92), byType[2], CRATE_H * 0.5,
+    // crates can be shot to pieces: keep handles to hide each one
+    const crateGeo = new THREE.BoxGeometry(TILE * 0.9, CRATE_H, TILE * 0.9);
+    const body = inst(crateGeo, byType[2], CRATE_H / 2,
+      () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08));
+    const band = inst(new THREE.BoxGeometry(TILE * 0.66, CRATE_H * 0.12, TILE * 0.92), byType[2], CRATE_H * 0.5,
       () => col.set(th.crate).offsetHSL(0, 0, -0.12));
+    const crateEdges = new THREE.EdgesGeometry(crateGeo);
+    byType[2].forEach((i, n) => {
+      const line = new THREE.LineSegments(crateEdges, outline);
+      line.position.copy(this.center(i % this.w, (i / this.w) | 0)).setY(CRATE_H / 2);
+      scene.add(line);
+      if (body && band) this.crates.set(i, { hp: CRATE_HP, n, body, band, line });
+    });
     const contColor = (i: number) => {
       const x = i % this.w, z = (i / this.w) | 0;
       const k = (Math.floor(x / 3) * 7 + Math.floor(z / 2) * 3) % th.containers.length;
@@ -272,6 +326,39 @@ export class GameMap {
     inst(new THREE.BoxGeometry(0.45, 2.6, 0.45), fallback, 1.3, () => col.set(0x8b5a2b));
     inst(new THREE.BoxGeometry(1.9, 1.6, 1.9), fallback, 3.0, () => col.set(0x3f9b3f));
     this.decorate(scene);
+
+    // bushes: walk-through hiding spots
+    for (const i of byType[6]) {
+      const b = modelSized(i % 2 ? 'bush:large' : 'bush:detailed', 1.9) ?? new THREE.Mesh(
+        new THREE.BoxGeometry(TILE * 0.95, 1.5, TILE * 0.95), new THREE.MeshLambertMaterial({ color: 0x3fae49 }));
+      b.position.copy(this.center(i % this.w, (i / this.w) | 0));
+      if (!(b instanceof THREE.Group)) b.position.y = 0.75;
+      b.scale.multiply(new THREE.Vector3(1.25, 1, 1.25));
+      b.rotation.y = i * 0.9;
+      scene.add(b);
+    }
+
+    // jump pads with an arrow towards their landing spot
+    const padMat = new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0xff8a1f, emissiveIntensity: 0.35 });
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const i of byType[7]) {
+      const c = this.center(i % this.w, (i / this.w) | 0);
+      const dir = Math.sign(this.worldW / 2 - c.x) || 1;
+      for (let d = 14; d >= 6; d--) {
+        const t = new THREE.Vector3(c.x + dir * d, 0, c.z);
+        if (!this.solidAt(t.x, t.z) && !this.solidAt(t.x + 0.7, t.z) && !this.solidAt(t.x - 0.7, t.z) &&
+            !this.solidAt(t.x, t.z + 0.7) && !this.solidAt(t.x, t.z - 0.7)) {
+          this.jumpTargets.set(i, t);
+          break;
+        }
+      }
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1, 0.25, 20), padMat);
+      pad.position.set(c.x, 0.12, c.z);
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 3), arrowMat);
+      arrow.rotation.z = -dir * Math.PI / 2;
+      arrow.position.set(c.x, 0.3, c.z);
+      scene.add(pad, arrow);
+    }
 
     const padGeo = new THREE.BoxGeometry(TILE * 0.9, 0.06, TILE * 0.9);
     [0x3b82f6, 0xef4444].forEach((color, team) => {

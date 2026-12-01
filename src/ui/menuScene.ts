@@ -282,7 +282,7 @@ export class MenuScene {
       default:
         return narrow
           ? { pos: new THREE.Vector3(1.4, 3.4, 12), look: new THREE.Vector3(0.2, 2.2, 0) }
-          : { pos: new THREE.Vector3(0.3, 2.4, 7.6), look: new THREE.Vector3(0.1, 1.8, 0) };
+          : { pos: new THREE.Vector3(-1.2, 2.3, 7.4), look: new THREE.Vector3(-2.6, 1.8, 0) };
     }
   }
 

@@ -16,20 +16,21 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 - **PC:** WASD laufen · Maus zielen · Linksklick schießen · R nachladen · Esc Pause
 - **Handy:** linker Daumen laufen · rechter Daumen zielen und schießen · kurz rechts tippen = Auto-Schuss auf den nächsten Gegner
 
-## Stand (v0.3)
+## Stand (v0.4)
 
-- **Heller Roblox-Look:** Figuren mit Gesicht, Mützen/Helmen und Kanten, detailliertere Waffen
-- **Hauptmenü** wie bei CoD: Kampagne und Schnelles Spiel, 3D-Lobby auf einer Baseplate
-- **Kampagne „Operation Blockfall“:** 8 Story-Missionen allein gegen die Rote Ziegel-Bande. Aufgaben wie Sammeln, Ausschalten, Überleben, Boss besiegen, Abholpunkt erreichen. Start mit Pistole, Geld einsammeln, 3 Sterne (erfüllen, schnell, alles Geld), Upgrades und eigene Waffenkammer
-- **Schnelles Spiel:** 5 gegen 5, alle Modi, Maps und Waffen frei, eigene Waffenkammer zum Auswählen
-- **Modi:** Team-Deathmatch (20 Kills), Flaggenangriff, Zonenkontrolle, Waffenleiter, Letzter Block
-- **Maps:** Dune, Cargo, Palermo – mit Healpacks auf der Map
+- **Menü im hellen CoD-Stil:** Reiter oben (Spielen, Kampagne, Waffen, Skins), schlichte Listen, 3D-Lobby im Hintergrund
+- **Einstellungen:** Musik, Effekte, Schatten, Bildschirmwackeln, Schadenszahlen, Minimap, Grafikqualität
+- **Musik:** eigene Menü- und Kampfmusik
+- **Ingame:** Kill-Serien-Ansagen, Minimap, Büsche zum Verstecken, Sprungpads, zerstörbare Kisten, Westen und Healpacks
+- **Kampagne „Operation Blockfall“:** 8 Story-Missionen mit Aufgaben, Geld, Sternen und Upgrades
+- **Modi:** Team-Deathmatch, Flaggenangriff, Zonenkontrolle, Waffenleiter, Letzter Block, Schießstand
+- **Maps:** Dune, Cargo, Palermo
 
 ## Fahrplan
 
-1. Modi Sabotage, Goldrausch, Boden ist Lava
-2. Skins und Figuren-Editor
-3. Musik
+1. Skins und Kleiderschrank
+2. Modi Sabotage, Goldrausch, Boden ist Lava
+3. Maps als 3D-Inseln
 4. Third-Person-Kamera als Option
 5. PWA und App Store (Capacitor)
 

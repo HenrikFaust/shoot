@@ -17,9 +17,21 @@ export interface QuickSave {
   weapon: string;
 }
 
+export interface Settings {
+  music: number;
+  sfx: number;
+  shadows: boolean;
+  shake: boolean;
+  damageNumbers: boolean;
+  minimap: boolean;
+  /** render resolution: 1 = sharp, 0.75 = faster */
+  quality: number;
+}
+
 export interface SaveData {
   campaign: CampaignSave;
   quick: QuickSave;
+  settings: Settings;
 }
 
 const KEY = 'shooters.save.v2';
@@ -32,6 +44,7 @@ const defaults = (): SaveData => ({
     equipped: 'pistol',
   },
   quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
+  settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1 },
 });
 
 export function loadSave(): SaveData {
@@ -43,6 +56,7 @@ export function loadSave(): SaveData {
       return {
         campaign: { ...d.campaign, ...p.campaign, weapons: { ...d.campaign.weapons, ...p.campaign?.weapons } },
         quick: { ...d.quick, ...p.quick },
+        settings: { ...d.settings, ...p.settings },
       };
     }
   } catch {

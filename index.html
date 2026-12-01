@@ -10,7 +10,7 @@
     <title>Shooters Shoot</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rubik:wght@500;700;800;900&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Barlow+Condensed:wght@500;600;700;800&family=Rubik:wght@500;700;800;900&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="app">
@@ -31,6 +31,8 @@
           <div class="score red" id="scoreB">0</div>
         </div>
         <div id="goal"></div>
+        <canvas id="minimap"></canvas>
+        <div id="streak"></div>
         <div id="killfeed"></div>
         <div id="center"><div id="centerTitle"></div><div id="centerSub"></div></div>
         <div id="armor" class="hidden"><div id="armorFill"></div></div>
@@ -45,112 +47,84 @@
         <div id="vignette"></div>
       </div>
 
-      <!-- Hauptmenü -->
-      <div id="home" class="overlay">
-        <div class="topbar">
-          <div class="brand"><span>SHOOTERS</span><span>SHOOT</span></div>
-          <div class="chips">
-            <div class="chip">⭐ Rang <b class="cRank">1</b></div>
-            <div class="chip money">$ <b class="cMoney">0</b></div>
+      <!-- Menü-Rahmen (CoD-Stil): Reiter oben, Inhalte darunter -->
+      <div id="shell" class="overlay">
+        <header class="topnav">
+          <div class="logo-s">SHOOTERS<span>SHOOT</span></div>
+          <nav class="tabs">
+            <button class="tab" data-go="home">Spielen</button>
+            <button class="tab" data-go="campaign">Kampagne</button>
+            <button class="tab" data-go="armory">Waffen</button>
+            <button class="tab" data-go="skins">Skins</button>
+          </nav>
+          <div class="topright">
+            <span class="chip-s">Rang <b class="cRank">1</b></span>
+            <span class="chip-s money">$ <b class="cMoney">0</b></span>
+            <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen">⚙</button>
           </div>
-        </div>
-        <nav class="mainnav">
-          <button class="navbtn" data-go="campaign"><b>KAMPAGNE</b><small id="navCampaign">Story-Missionen · Geld · Upgrades</small></button>
-        </nav>
-        <div class="playbox">
-          <button class="loadchip" data-go="armory" data-ctx="quick"><small>Deine Waffe</small><b id="homeWeapon"></b><i>✎</i></button>
-          <button class="playcard" data-go="quick">
-            <span class="pc-art" id="homeModeArt"></span>
-            <span class="pc-text"><small>Schnelles Spiel · 5 gegen 5</small><b id="homeMode"></b><em id="homeMap"></em></span>
-            <span class="pc-change">Ändern</span>
-          </button>
-          <button class="playbtn" id="homePlay">SPIELEN</button>
-        </div>
-        <div class="version">v0.3 · Prototyp</div>
-      </div>
-
-      <!-- Schnelles Spiel: Playlist-Kacheln -->
-      <div id="quick" class="screen">
-        <div class="page wide">
-          <header class="pagehead">
-            <button class="back" data-go="home">‹</button>
-            <h1>SPIELMODUS</h1>
-            <span class="tag">5 gegen 5 · alles frei</span>
-          </header>
-          <div class="tiles" id="qModes"></div>
-          <h2>Map</h2>
-          <div class="maptiles" id="qMaps"></div>
-          <div class="qfoot">
-            <div><h2>Gegner</h2><div class="seg" id="qDiffs"></div></div>
-            <button class="cta" id="quickDone">FERTIG</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Kampagne -->
-      <div id="campaign" class="screen">
-        <div class="page">
-          <header class="pagehead">
-            <button class="back" data-go="home">‹</button>
-            <h1>KAMPAGNE</h1>
-            <div class="chips">
-              <div class="chip">⭐ Rang <b class="cRank">1</b></div>
-              <div class="chip money">$ <b class="cMoney">0</b></div>
-            </div>
-          </header>
-          <div class="story box"><small class="kicker" id="campTitle"></small><p id="campIntro"></p>
-            <div class="rankbar"><div id="rankFill"></div></div></div>
-          <div class="camp">
-            <div>
-              <h2>Missionen</h2>
-              <div id="missions"></div>
-            </div>
-            <aside>
-              <h2>Ausrüstung</h2>
-              <div class="box equip">
-                <div><small>Ausgerüstet</small><b id="equipName">Pistole</b><small id="equipLvl"></small></div>
-                <button class="btn" data-go="armory">Waffenkammer</button>
-              </div>
-              <h2>Upgrades</h2>
-              <div id="upgrades"></div>
-            </aside>
-          </div>
-        </div>
-      </div>
-
-      <!-- Missions-Briefing -->
-      <div id="brief" class="screen dim hidden">
-        <div class="panel">
-          <small class="kicker" id="briefNo"></small>
-          <h1 id="briefName"></h1>
-          <p id="briefStory"></p>
-          <div class="facts" id="briefFacts"></div>
-          <h2>Aufgaben</h2>
-          <ul class="tasks plain" id="briefObjectives"></ul>
-          <h2>Sterne</h2>
-          <ul class="tasks" id="briefTasks"></ul>
-          <p class="small" id="briefWeapon"></p>
-          <button class="cta" id="briefStart">MISSION STARTEN</button>
-          <button class="ghost" id="briefBack">Zurück</button>
-        </div>
-      </div>
-
-      <!-- Waffenkammer (3D-Wand) -->
-      <div id="armory" class="overlay">
-        <header class="pagehead floating">
-          <button class="back" id="armoryBack">‹</button>
-          <h1>WAFFENKAMMER</h1>
-          <span class="tag" id="armoryTag"></span>
-          <div class="chips" id="armoryMoney"><div class="chip money">$ <b class="cMoney">0</b></div></div>
         </header>
-        <div id="rackLabels"></div>
-        <p class="hint floating-hint">Tippe eine Waffe an</p>
+
+        <section class="pane" id="pane-home">
+          <div class="col-left">
+            <div class="lbl">Schnelles Spiel · 5 gegen 5</div>
+            <div class="modelist" id="playModes"></div>
+            <div class="lbl">Map</div>
+            <div class="maprow" id="playMaps"></div>
+            <div class="lbl">Gegner</div>
+            <div class="seg-s" id="playDiffs"></div>
+            <div class="soonline" id="playSoon"></div>
+          </div>
+          <div class="infocard" id="playInfo">
+            <div class="ic-title" id="playModeName"></div>
+            <div class="ic-desc" id="playModeDesc"></div>
+            <div class="ic-row"><span>Waffe</span><b id="playWeapon"></b><button class="btn-line" data-go="armory" data-ctx="quick">Ändern</button></div>
+            <button class="btn-primary" id="playStart">Spiel suchen</button>
+          </div>
+        </section>
+
+        <section class="pane" id="pane-campaign">
+          <div class="col-left">
+            <div class="lbl" id="campTitle"></div>
+            <div class="rankline"><span>Rang <b class="cRank">1</b></span><div class="rankbar"><div id="rankFill"></div></div></div>
+            <div class="modelist" id="missions"></div>
+          </div>
+          <div class="briefcard" id="briefCard">
+            <div class="kick" id="briefNo"></div>
+            <div class="bc-title" id="briefName"></div>
+            <p class="bc-story" id="briefStory"></p>
+            <div class="bc-facts" id="briefFacts"></div>
+            <div class="lbl">Aufgaben</div>
+            <ol class="bc-list" id="briefObjectives"></ol>
+            <div class="lbl">Sterne</div>
+            <ul class="bc-list stars" id="briefTasks"></ul>
+            <div class="ic-row"><span>Waffe</span><b id="briefWeapon"></b><button class="btn-line" data-go="armory" data-ctx="campaign">Ändern</button></div>
+            <button class="btn-primary" id="briefStart">Mission starten</button>
+            <div class="lbl">Upgrades</div>
+            <div id="upgrades"></div>
+          </div>
+        </section>
+
+        <section class="pane" id="pane-armory">
+          <div class="subbar">
+            <span>Waffen für</span>
+            <div class="seg-s" id="armoryCtx"></div>
+            <span class="hint-s" id="armoryHint">Tippe eine Waffe an</span>
+          </div>
+          <div id="rackLabels"></div>
+        </section>
+
+        <section class="pane" id="pane-skins">
+          <div class="infocard center">
+            <div class="ic-title">Skins</div>
+            <div class="ic-desc">Kleiderschrank und Kostüme kommen im nächsten Update: Soldat, Ninja, Astronaut, Pirat, Roboter und mehr.</div>
+          </div>
+        </section>
       </div>
 
       <!-- Waffenseite: Showroom-Karte -->
       <div id="weaponPage" class="overlay">
         <header class="pagehead floating">
-          <button class="back" data-go="armory">‹</button>
+          <button class="back" id="wpBack">‹</button>
         </header>
         <div class="wcard">
           <div class="wcard-top"><small id="wpClass"></small><h1 id="wpName"></h1></div>
@@ -170,7 +144,22 @@
         <div class="panel">
           <h1>PAUSE</h1>
           <button class="cta" id="resumeBtn">WEITER</button>
+          <button class="ghost" id="pauseSettings">Einstellungen</button>
           <button class="ghost" id="quitBtn">Aufgeben</button>
+        </div>
+      </div>
+
+      <div id="settings" class="screen dim hidden">
+        <div class="panel settings">
+          <h1>EINSTELLUNGEN</h1>
+          <label class="set"><span>Musik</span><input type="range" id="setMusic" min="0" max="1" step="0.05"></label>
+          <label class="set"><span>Effekte</span><input type="range" id="setSfx" min="0" max="1" step="0.05"></label>
+          <label class="set"><span>Schatten</span><input type="checkbox" id="setShadows"></label>
+          <label class="set"><span>Bildschirmwackeln</span><input type="checkbox" id="setShake"></label>
+          <label class="set"><span>Schadenszahlen</span><input type="checkbox" id="setDmg"></label>
+          <label class="set"><span>Minimap</span><input type="checkbox" id="setMinimap"></label>
+          <label class="set"><span>Grafik</span><select id="setQuality"><option value="1">Scharf</option><option value="0.75">Schnell</option><option value="0.5">Sehr schnell</option></select></label>
+          <button class="cta" id="settingsClose">FERTIG</button>
         </div>
       </div>
 

@@ -1,3 +1,5 @@
+import { Music } from './music';
+
 /** Kenney CC0 samples in public/sfx (see LICENSE-kenney.txt). */
 const SAMPLES: Record<string, string[]> = {
   hit: ['impactPunch_medium_000', 'impactPunch_medium_001', 'impactPunch_medium_002'],
@@ -27,6 +29,13 @@ export class Sfx {
   private master!: GainNode;
   private noise!: AudioBuffer;
   muted = false;
+  readonly music = new Music();
+  private sfxVolume = 0.8;
+
+  setVolume(v: number): void {
+    this.sfxVolume = v;
+    if (this.master) this.master.gain.value = 0.5 * v;
+  }
 
   /** Must be called from a user gesture (click / tap). */
   unlock(): void {
@@ -34,7 +43,7 @@ export class Sfx {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new Ctx();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.5;
+      this.master.gain.value = 0.5 * this.sfxVolume;
       this.master.connect(this.ctx.destination);
       const len = this.ctx.sampleRate;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -42,6 +51,7 @@ export class Sfx {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     void this.ctx.resume();
+    this.music.attach(this.ctx, this.noise);
     if (!this.loading) {
       this.loading = true;
       void this.loadSamples(this.ctx);
@@ -184,6 +194,12 @@ export class Sfx {
 
   buy(): void {
     if (!this.sample('buy', 0.35, 0)) this.win();
+  }
+
+  /** Rising fanfare, higher for bigger multi-kills. */
+  streak(level: number): void {
+    const base = 520 + level * 60;
+    [0, 4, 7, 12].forEach((s, i) => this.tone('square', base * Math.pow(2, s / 12), base * Math.pow(2, s / 12), 0.07, 0.12, i * 0.06));
   }
 
   win(): void {
