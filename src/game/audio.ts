@@ -4,12 +4,12 @@ const SAMPLES: Record<string, string[]> = {
   hurt: ['impactPunch_heavy_000', 'impactPunch_heavy_001'],
   wall: ['impactGeneric_light_000', 'impactGeneric_light_001', 'impactGeneric_light_002'],
   step: ['footstep_concrete_000', 'footstep_concrete_001', 'footstep_concrete_002', 'footstep_concrete_003'],
-  pop: ['explosionCrunch_000', 'explosionCrunch_001', 'explosionCrunch_002'],
+  pop: ['impactSoft_medium_000', 'impactSoft_medium_001', 'impactSoft_medium_002'],
   boom: ['lowFrequency_explosion_000'],
   kill: ['confirmation_001'],
   buy: ['confirmation_002'],
   click: ['click_001', 'click_002'],
-  select: ['select_003'],
+  select: ['tick_001', 'tick_002'],
   back: ['back_002', 'back_003'],
   reload: ['switch_003', 'switch_005'],
   reloadDone: ['toggle_001', 'toggle_002'],
@@ -125,27 +125,26 @@ export class Sfx {
 
   hit(): void {
     this.tone('square', 1400, 900, 0.05, 0.05);
-    this.sample('hit', 0.6);
+    this.sample('hit', 0.35);
   }
 
   kill(): void {
-    if (!this.sample('kill', 0.55, 0)) {
+    if (!this.sample('kill', 0.3, 0)) {
       this.tone('sine', 880, 880, 0.22, 0.12);
       this.tone('sine', 1320, 1320, 0.22, 0.18, 0.07);
     }
   }
 
   hurt(): void {
-    if (!this.sample('hurt', 0.8)) this.tone('sawtooth', 220, 80, 0.16, 0.16);
+    if (!this.sample('hurt', 0.45)) this.tone('sawtooth', 220, 80, 0.16, 0.16);
   }
 
   death(vol: number, big = false): void {
     if (vol < 0.03) return;
-    if (big) this.sample('boom', vol);
-    if (!this.sample('pop', 0.9 * vol)) {
-      this.hiss('lowpass', 1400, 120, 0.5 * vol, 0.35);
-      this.tone('square', 300, 60, 0.12 * vol, 0.25);
-    }
+    if (big) this.sample('boom', 0.5 * vol);
+    // soft thud + short cartoon 'pop' instead of a crunchy explosion
+    this.sample('pop', 0.35 * vol, 0.1);
+    this.tone('sine', 520, 180, 0.07 * vol, 0.12);
   }
 
   wallHit(vol: number): void {
@@ -157,7 +156,7 @@ export class Sfx {
   }
 
   pickup(kind: 'health' | 'money' | 'intel'): void {
-    if (!this.sample(kind, 0.7, 0)) this.kill();
+    if (!this.sample(kind, 0.35, 0)) this.kill();
   }
 
   reload(): void {
@@ -172,19 +171,19 @@ export class Sfx {
   }
 
   ui(): void {
-    if (!this.sample('click', 0.6, 0)) this.tone('triangle', 600, 900, 0.12, 0.07);
+    if (!this.sample('click', 0.25, 0)) this.tone('triangle', 600, 900, 0.06, 0.07);
   }
 
   select(): void {
-    if (!this.sample('select', 0.6, 0)) this.ui();
+    if (!this.sample('select', 0.2, 0)) this.ui();
   }
 
   back(): void {
-    if (!this.sample('back', 0.6, 0)) this.ui();
+    if (!this.sample('back', 0.25, 0)) this.ui();
   }
 
   buy(): void {
-    if (!this.sample('buy', 0.7, 0)) this.win();
+    if (!this.sample('buy', 0.35, 0)) this.win();
   }
 
   win(): void {
