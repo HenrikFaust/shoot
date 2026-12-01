@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#14182b" />
+    <title>Shoot</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view"></canvas>
+
+      <div id="hud" class="hidden">
+        <div id="touch">
+          <div class="stick" id="stickL"><div class="knob"></div></div>
+          <div class="stick" id="stickR"><div class="knob"></div></div>
+          <button id="reloadBtn" aria-label="Nachladen">↻</button>
+        </div>
+        <button id="pauseBtn" aria-label="Pause">❚❚</button>
+        <div id="scorebar">
+          <div class="score blue" id="scoreA">0</div>
+          <div id="timer">5:00</div>
+          <div class="score red" id="scoreB">0</div>
+        </div>
+        <div id="goal"></div>
+        <div id="killfeed"></div>
+        <div id="center"><div id="centerTitle"></div><div id="centerSub"></div></div>
+        <div id="hp"><div id="hpFill"></div><span id="hpText">100</span></div>
+        <div id="weapon">
+          <div id="weaponName"></div>
+          <div id="ammo"></div>
+          <div id="reloadTrack"><div id="reloadBar"></div></div>
+        </div>
+        <div id="floaters"></div>
+        <div id="crosshair"></div>
+        <div id="vignette"></div>
+      </div>
+
+      <div id="menu" class="screen">
+        <div class="menu-inner">
+          <h1 class="logo">SHOOT</h1>
+          <div class="profile">
+            <div class="lvl">Level <b id="pLevel">1</b></div>
+            <div class="xpbar"><div id="pXp"></div></div>
+            <div class="coins">🪙 <b id="pCoins">0</b></div>
+          </div>
+
+          <div class="campaign card locked">
+            <div class="icon">🏰</div>
+            <div><b>Kampagne</b><small>Missionen spielen, Geld sammeln, Basis ausbauen</small></div>
+            <span class="badge">Bald</span>
+          </div>
+
+          <h2>Modus</h2>
+          <div class="grid" id="modes"></div>
+
+          <h2>Schwierigkeit</h2>
+          <div class="seg" id="diffs"></div>
+
+          <h2>Waffe</h2>
+          <div class="grid weapons" id="weapons"></div>
+
+          <button class="big" id="playBtn">SPIELEN</button>
+          <p class="hint" id="controlsHint"></p>
+        </div>
+      </div>
+
+      <div id="pause" class="screen hidden">
+        <div class="panel">
+          <h2>Pause</h2>
+          <button class="big" id="resumeBtn">WEITER</button>
+          <button class="ghost" id="quitBtn">Aufgeben</button>
+        </div>
+      </div>
+
+      <div id="end" class="screen hidden">
+        <div class="panel">
+          <h1 id="endTitle"></h1>
+          <div id="endScore"></div>
+          <div class="stats">
+            <div><small>Kills</small><b id="endKills">0</b></div>
+            <div><small>Tode</small><b id="endDeaths">0</b></div>
+            <div><small>Münzen</small><b id="endCoins">+0</b></div>
+            <div><small>XP</small><b id="endXp">+0</b></div>
+          </div>
+          <div id="levelUp" class="hidden">LEVEL UP!</div>
+          <button class="big" id="againBtn">NOCHMAL</button>
+          <button class="ghost" id="menuBtn">Menü</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
