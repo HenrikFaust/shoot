@@ -351,18 +351,27 @@ export class CharacterModel {
 const FLASH_TIME = 0.22;
 
 /**
- * Minimal health bar: a thin strip that only shows up for a few seconds after
- * someone's HP changes, with a white trail that drains to show the hit, then fades.
- * Your own HP lives in the HUD corner, so the player gets none.
+ * Minimal health bar: a thin strip above the head. For others it only shows up
+ * for a few seconds after their HP changes; your own one is always there (it
+ * replaces the HUD corner). A white trail drains to show each hit, and a second,
+ * thinner strip on top shows shields (vest armor plus an active shield bubble).
  */
+const SHIELD_MAX = 50;
+const ROW_SHIELD_Y = 0.22;
+
 export class HpBar {
   readonly root = new THREE.Group();
   private fill: THREE.Mesh;
   private trail: THREE.Mesh;
+  private shieldRow = new THREE.Group();
+  private shieldFill: THREE.Mesh;
   private bgMat: THREE.MeshBasicMaterial;
   private fillMat: THREE.MeshBasicMaterial;
   private trailMat: THREE.MeshBasicMaterial;
+  private shieldMat: THREE.MeshBasicMaterial;
+  private baseColor: number;
   private lastHp = -1;
+  private lastShield = -1;
   private trailF = 1;
   private trailHoldUntil = 0;
   private showUntil = -1;
@@ -370,21 +379,32 @@ export class HpBar {
 
   constructor(color: number) {
     // bright, untoned colors so the strip pops against sand, grass and snow
-    const bright = color === TEAM_COLORS[0] ? 0x5cc2ff : color === TEAM_COLORS[1] ? 0xff5e5e : color;
-    this.bgMat = new THREE.MeshBasicMaterial({ color: 0x10131c, transparent: true, opacity: 0.55, depthTest: false, toneMapped: false });
-    this.fillMat = new THREE.MeshBasicMaterial({ color: bright, transparent: true, depthTest: false, toneMapped: false });
-    this.trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, toneMapped: false });
+    this.baseColor = color === TEAM_COLORS[0] ? 0x5cc2ff : color === TEAM_COLORS[1] ? 0xff5e5e : color;
+    const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, depthTest: false, toneMapped: false });
+    this.bgMat = mat(0x10131c);
+    this.fillMat = mat(this.baseColor);
+    this.trailMat = mat(0xffffff);
+    this.shieldMat = mat(0xc9f4ff);
     const bg = new THREE.Mesh(barGeo, this.bgMat);
     this.trail = new THREE.Mesh(barGeo, this.trailMat);
     this.fill = new THREE.Mesh(barGeo, this.fillMat);
     // dark frame around the strip so a red bar still reads on a red character
-    bg.scale.set(1.04, 1.5, 1);
+    bg.scale.set(1.04, 1.45, 1);
     bg.renderOrder = 10;
     this.trail.renderOrder = 11;
     this.fill.renderOrder = 12;
     this.root.add(bg, this.trail, this.fill);
-    // thin strip, a bit narrower than before
-    this.root.scale.set(0.85, 0.62, 1);
+    // shield row: half as thick, sits right on top
+    const sbg = new THREE.Mesh(barGeo, this.bgMat);
+    sbg.scale.set(1.04, 0.85, 1);
+    sbg.renderOrder = 10;
+    this.shieldFill = new THREE.Mesh(barGeo, this.shieldMat);
+    this.shieldFill.scale.y = 0.5;
+    this.shieldFill.renderOrder = 12;
+    this.shieldRow.add(sbg, this.shieldFill);
+    this.shieldRow.position.y = ROW_SHIELD_Y;
+    this.root.add(this.shieldRow);
+    this.root.scale.set(0.85, 0.75, 1);
     this.root.visible = false;
   }
 
@@ -397,38 +417,48 @@ export class HpBar {
     const dt = Math.min(0.1, Math.max(0, now - this.lastT));
     this.lastT = now;
     const f = Math.max(0, Math.min(1, a.hp / a.maxHp));
-    if (!a.alive || a.isPlayer) {
+    const shield = a.armor + (now < a.shieldUntil ? Math.max(0, a.shieldHp) : 0);
+    if (!a.alive) {
       this.root.visible = false;
       this.lastHp = -1;
+      this.lastShield = -1;
       this.showUntil = -1;
       this.trailF = f;
       return;
     }
-    if (this.lastHp >= 0 && a.hp !== this.lastHp) {
+    if (this.lastHp >= 0 && (a.hp !== this.lastHp || shield !== this.lastShield)) {
       this.showUntil = now + 3;
-      if (a.hp < this.lastHp) this.trailHoldUntil = now + 0.35;
+      if (a.hp < this.lastHp || shield < this.lastShield) this.trailHoldUntil = now + 0.35;
     }
     this.lastHp = a.hp;
+    this.lastShield = shield;
     // the white trail waits a moment, then drains down to the real value
     if (this.trailF < f) this.trailF = f;
     else if (now > this.trailHoldUntil) this.trailF = Math.max(f, this.trailF - dt * 1.4);
 
-    const fade = Math.min(1, (this.showUntil - now) / 0.4);
-    this.root.visible = fade > 0 && (a.team === 0 || a.visible[0]);
+    // your own bar is always shown; green, turning red when you are low
+    const fade = a.isPlayer ? 1 : Math.min(1, (this.showUntil - now) / 0.4);
+    this.root.visible = fade > 0 && (a.isPlayer || a.team === 0 || a.visible[0]);
     if (!this.root.visible) return;
     this.root.position.set(a.pos.x, 3.75, a.pos.z);
     this.root.quaternion.copy(cam.quaternion);
+    if (a.isPlayer) this.fillMat.color.setHex(f <= 0.35 ? (Math.sin(now * 10) > 0 ? 0xff5e5e : 0xff9a3c) : 0x6dff8e);
+    else this.fillMat.color.setHex(this.baseColor);
     this.bgMat.opacity = 0.55 * fade;
     this.fillMat.opacity = fade;
     this.trailMat.opacity = fade;
+    this.shieldMat.opacity = fade;
     HpBar.place(this.fill, f);
     HpBar.place(this.trail, this.trailF);
+    this.shieldRow.visible = shield > 0;
+    if (shield > 0) HpBar.place(this.shieldFill, Math.min(1, shield / SHIELD_MAX));
   }
 
   dispose(): void {
     this.bgMat.dispose();
     this.fillMat.dispose();
     this.trailMat.dispose();
+    this.shieldMat.dispose();
   }
 }
 

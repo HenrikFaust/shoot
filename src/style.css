@@ -1288,28 +1288,67 @@ body.phone .infocard .btn-primary:active { transform: translateY(4px); box-shado
 /* mode / map picker sheet */
 body.phone #pane-home.picking .col-left {
   display: grid; position: absolute; z-index: 5; left: 50%; right: auto; top: 4px; bottom: calc(8px + var(--safe-b)); transform: translateX(-50%);
-  width: min(700px, calc(100% - 24px - var(--safe-l) - var(--safe-r))); max-height: none; overflow: hidden;
-  grid-template-columns: 1fr 1.2fr; grid-template-rows: auto auto auto auto 1fr auto; column-gap: 16px; row-gap: 4px; align-content: start;
-  padding: 10px 14px 12px; background: #fff; border: 3px solid var(--ink-b); border-radius: 18px;
-  box-shadow: 0 6px 0 var(--ink-b), 0 0 0 100vmax rgba(14, 22, 44, 0.55);
+  width: min(760px, calc(100% - 20px - var(--safe-l) - var(--safe-r))); max-height: none; overflow: hidden;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr); grid-template-rows: auto auto auto auto auto 1fr; column-gap: 14px; row-gap: 5px; align-content: start;
+  padding: 10px 12px 10px; border: 3px solid var(--ink-b); border-radius: 20px;
+  background: linear-gradient(160deg, #ffffff 0%, #eef3fb 100%);
+  box-shadow: 0 6px 0 var(--ink-b), 0 0 0 100vmax rgba(14, 22, 44, 0.6);
+  animation: pickIn 0.22s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
-body.phone #pane-home .col-left > :nth-child(1) { grid-column: 1; grid-row: 1; }
-body.phone #pane-home .col-left > :nth-child(2) { grid-column: 1; grid-row: 2 / 7; overflow-y: auto; flex-direction: column; }
-body.phone #pane-home .col-left > :nth-child(3) { grid-column: 2; grid-row: 1; }
-body.phone #pane-home .col-left > :nth-child(4) { grid-column: 2; grid-row: 2; }
-body.phone #pane-home .col-left > :nth-child(5) { grid-column: 2; grid-row: 3; }
-body.phone #pane-home .col-left > :nth-child(6) { grid-column: 2; grid-row: 4; }
+@keyframes pickIn { from { transform: translateX(-50%) scale(0.9); opacity: 0; } }
+body.phone #pane-home .col-left > .lbl-modes { grid-column: 1; grid-row: 1; }
+body.phone #pane-home .col-left > #playModes { grid-column: 1; grid-row: 2 / 7; overflow-y: auto; flex-direction: column; gap: 5px; padding: 2px 2px 6px; scrollbar-width: none; }
+body.phone #pane-home .col-left > .lbl-maps { grid-column: 2; grid-row: 1; }
+body.phone #pane-home .col-left > #playMaps { grid-column: 2; grid-row: 2; }
+body.phone #pane-home .col-left > #playMapInfo { grid-column: 2; grid-row: 3; }
+body.phone #pane-home .col-left > .lbl-diff { display: none; }
+body.phone #pane-home .col-left > #playDiffs { grid-column: 2; grid-row: 4; }
 body.phone #pane-home .col-left > .soonline { display: none; }
-body.phone #pane-home .col-left > .pick-done { display: block; grid-column: 2; grid-row: 6; margin: 0; padding: 8px; clip-path: none; border: 3px solid var(--ink-b); border-radius: 12px; box-shadow: 0 4px 0 var(--ink-b); font-size: 20px; }
-body.phone #pane-home .col-left .lbl { margin: 0; font-size: 12px; text-shadow: none; }
-body.phone #pane-home .row-item { font-size: 16px; padding: 4px 10px; background: #f2f5fa; box-shadow: none; }
-body.phone #pane-home .row-item.selected { background: #fff3e6; padding-left: 14px; }
-body.phone #pane-home .ri-icon { width: 26px; height: 26px; }
-body.phone .maprow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-body.phone .mapcard { height: 48px; width: auto; border-radius: 8px; border-width: 3px; }
-body.phone .mapcard.selected { border-color: var(--acc); box-shadow: 0 0 0 2px var(--ink-b); }
-body.phone .seg-s { background: #f2f5fa; }
-body.phone .seg-s button { font-size: 15px; padding: 6px 4px; }
+body.phone #pane-home .col-left > .pick-done {
+  display: block; grid-column: 2; grid-row: 6; align-self: end; margin: 0; padding: 6px; clip-path: none;
+  font-family: var(--display); font-weight: normal; font-size: 24px; letter-spacing: 3px; color: #2b1500;
+  background: linear-gradient(#ffe066, #ffbe1a); border: 3px solid var(--ink-b); border-radius: 14px; box-shadow: 0 4px 0 var(--ink-b);
+}
+body.phone #pane-home .col-left .lbl { margin: 0; font-size: 12px; letter-spacing: 2px; color: #5b6478; text-shadow: none; }
+
+/* mode tiles: colored icon, name and a short line; the chosen one fills with its color */
+body.phone #pane-home .row-item {
+  position: relative; flex: none; gap: 10px; padding: 5px 10px 5px 5px; font-size: 15px; line-height: 1.05;
+  color: var(--ink); background: #fff; border: 2px solid #d5dceb; border-radius: 12px; box-shadow: 0 3px 0 #d5dceb;
+  transition: transform 0.12s, background 0.12s;
+}
+body.phone #pane-home .row-item:hover { padding-left: 5px; }
+body.phone #pane-home .row-item.selected {
+  padding-left: 5px; color: #fff; background: var(--mc); border-color: var(--ink-b); box-shadow: 0 4px 0 var(--ink-b);
+  transform: translateX(4px); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+body.phone #pane-home .row-item.selected::after {
+  content: '✓'; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; color: var(--mc); background: #fff; text-shadow: none;
+}
+body.phone #pane-home .ri-icon { width: 36px; height: 36px; border-radius: 9px; border: 2px solid var(--ink-b); }
+body.phone #pane-home .row-item.selected .ri-icon { background: rgba(255, 255, 255, 0.22) !important; border-color: rgba(255, 255, 255, 0.7); }
+.ri-desc { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.3px; text-transform: none; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 24px; }
+.ri-name { min-width: 0; }
+
+/* maps: bigger thumbnails, the chosen one gets a ring and a check */
+body.phone .maprow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+body.phone .mapcard {
+  height: auto; aspect-ratio: 16 / 10.5; width: auto; border-radius: 10px; border: 3px solid #fff; box-shadow: 0 0 0 2px #c9d2e3, 0 3px 0 2px #c9d2e3;
+  transition: transform 0.12s, filter 0.12s; filter: saturate(0.8) brightness(0.95);
+}
+body.phone .mapcard.selected { filter: none; border-color: #ffbe1a; box-shadow: 0 0 0 2px var(--ink-b), 0 4px 0 2px var(--ink-b); transform: translateY(-2px) scale(1.04); z-index: 1; }
+body.phone .mc-name { font-size: 12px; padding: 8px 6px 3px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.75)); }
+.mc-check { display: none; }
+body.phone .mapcard.selected .mc-check {
+  display: grid; place-items: center; position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 11px; font-weight: 800; color: #2b1500; background: #ffbe1a; border: 2px solid var(--ink-b);
+}
+.mapinfo { font-size: 12px; font-weight: 600; color: #5b6478; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapinfo b { color: var(--ink); text-transform: uppercase; letter-spacing: 1px; margin-right: 4px; }
+body.phone .seg-s { background: #e7ecf5; border-radius: 10px; overflow: hidden; border: 2px solid #d5dceb; }
+body.phone .seg-s button { font-size: 14px; padding: 6px 4px; }
+body.phone .seg-s button.selected { border-radius: 8px; background: #fff; }
 
 /* emotes and quests, bottom left */
 body.phone .phone-chips { display: flex; position: absolute; left: calc(10px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); gap: 8px; }
@@ -1619,3 +1658,6 @@ body.phone .br { padding: 1px 5px; grid-template-columns: 14px 1fr 22px 22px 36p
 }
 
 .af-chip i { font-style: normal; opacity: 0.6; margin-left: 3px; }
+
+/* own HP and shields now float above the hero, so the corner bars are gone */
+#hp, #armor { display: none !important; }

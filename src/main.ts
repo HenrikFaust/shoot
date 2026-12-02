@@ -226,7 +226,8 @@ function renderPlay() {
   for (const m of MODES.filter((x) => x.ready)) {
     const b = document.createElement('button');
     b.className = 'row-item' + (q.mode === m.id ? ' selected' : '');
-    b.innerHTML = `<span class="ri-icon" style="background:${MODE_COLORS[m.id]}">${modeArt(m.id, 26)}</span><span class="ri-name">${esc(m.name)}</span>${m.ready ? '' : '<span class="ri-tag">Soon</span>'}`;
+    b.style.setProperty('--mc', MODE_COLORS[m.id]);
+    b.innerHTML = `<span class="ri-icon" style="background:${MODE_COLORS[m.id]}">${modeArt(m.id, 26)}</span><span class="ri-name">${esc(m.name)}<small class="ri-desc">${esc(m.desc)}</small></span>${m.ready ? '' : '<span class="ri-tag">Soon</span>'}`;
     if (m.ready) b.onclick = () => { sfx.select(); q.mode = m.id; persist(); renderPlay(); };
     list.appendChild(b);
   }
@@ -237,11 +238,13 @@ function renderPlay() {
     const b = document.createElement('button');
     b.className = 'mapcard' + (q.map === m.id ? ' selected' : '');
     const img = mapThumb(m.id);
-    b.innerHTML = `<span class="mc-img" style="background-image:${img ? `url(${img})` : m.preview}"></span><span class="mc-name">${esc(m.name)}</span>`;
+    b.innerHTML = `<span class="mc-img" style="background-image:${img ? `url(${img})` : m.preview}"></span><span class="mc-name">${esc(m.name)}</span><span class="mc-check">✓</span>`;
     b.onclick = () => { sfx.select(); q.map = m.id; persist(); renderPlay(); };
     maps.appendChild(b);
   }
   seg($('playDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderPlay(); });
+  const map = mapById(q.map);
+  $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
   $('playModeName').textContent = mode.name;
   $('playModeDesc').textContent = `${mode.desc} · ${mapById(q.map).name}`;
