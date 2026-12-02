@@ -634,7 +634,10 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   hud.show();
   lastMatch = { opts, mission, returnTo };
   game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look }, onEnd);
-  game.renderFn = (s, c, d) => postfx.render(s, c, d);
+  game.renderFn = (s, c, d) => {
+    postfx.focus = 0;
+    postfx.render(s, c, d);
+  };
   sfx.music.play(opts.mode === 'range' ? 'off' : 'battle');
   resize();
 }
@@ -734,6 +737,7 @@ function tick(t: number) {
     hud.crosshairAt(input.mouseX, input.mouseY, input.mouseActive && !game.paused);
   } else {
     menu.update(dt);
+    postfx.focus = menu.focusDistance;
     postfx.render(menu.scene, menu.camera, dt);
     if (screen === 'armory') renderArmoryLabels();
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BloomEffect, EffectComposer, EffectPass, HueSaturationEffect, RenderPass, SMAAEffect, VignetteEffect,
+  BloomEffect, DepthOfFieldEffect, EffectComposer, EffectPass, HueSaturationEffect, RenderPass, SMAAEffect, VignetteEffect,
 } from 'postprocessing';
 
 /**
@@ -13,6 +13,10 @@ export class PostFX {
   private renderPass: RenderPass;
   private effectPass: EffectPass;
   private cam = new THREE.PerspectiveCamera();
+  private dof: DepthOfFieldEffect;
+  private dofPass: EffectPass;
+  /** blur the background in menus so the crew pops (0 = off) */
+  focus = 0;
 
   constructor(private renderer: THREE.WebGLRenderer) {
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
@@ -21,7 +25,10 @@ export class PostFX {
     const hue = new HueSaturationEffect({ saturation: 0.12 });
     const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.38 });
     this.effectPass = new EffectPass(this.cam, new SMAAEffect(), bloom, hue, vignette);
+    this.dof = new DepthOfFieldEffect(this.cam, { worldFocusDistance: 7, worldFocusRange: 5, bokehScale: 3 });
+    this.dofPass = new EffectPass(this.cam, this.dof);
     this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.dofPass);
     this.composer.addPass(this.effectPass);
   }
 
@@ -37,6 +44,12 @@ export class PostFX {
     this.renderPass.mainScene = scene;
     this.renderPass.mainCamera = camera;
     this.effectPass.mainCamera = camera;
+    this.dofPass.mainCamera = camera;
+    this.dofPass.enabled = this.focus > 0;
+    if (this.focus > 0) {
+      this.dof.cocMaterial.worldFocusDistance = this.focus;
+      this.dof.cocMaterial.worldFocusRange = this.focus * 0.6;
+    }
     this.composer.render(dt);
   }
 }

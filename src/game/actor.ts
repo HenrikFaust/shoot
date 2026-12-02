@@ -236,16 +236,26 @@ export class CharacterModel {
     this.gt += dt;
     const t = this.gt, g = this.gesture;
     this.armL.rotation.set(-Math.PI / 2, 0, -0.45);
+    this.armR.rotation.y = this.armR.rotation.z = 0;
+    this.gun.rotation.set(0, 0, 0);
+    this.gun.position.x = 0.4;
     this.body.rotation.y = 0;
     this.body.scale.y = 1;
     if (g === 'none') return;
+    // relaxed 'low ready': gun angled down across the body instead of a stiff T-pose
+    this.armR.rotation.set(-0.95 + Math.sin(t * 2.2) * 0.03, 0, 0.35);
+    this.armL.rotation.set(-1.15, 0, -0.75);
+    this.gun.rotation.set(0.55, -0.5, 0);
+    this.gun.position.x = 0.15;
     // gentle breathing for every menu pose
     this.body.scale.y = 1 + Math.sin(t * 2.2) * 0.012;
     if (g === 'wave') {
       this.armL.rotation.set(-Math.PI * 0.95, 0, -0.35 + Math.sin(t * 9) * 0.35);
     } else if (g === 'cheer') {
       this.armL.rotation.set(-Math.PI * 0.95, 0, -0.2);
-      this.armR.rotation.x = -Math.PI * 0.88 + Math.sin(t * 7) * 0.12;
+      this.armR.rotation.set(-Math.PI * 0.88 + Math.sin(t * 7) * 0.12, 0, 0);
+      this.gun.rotation.set(0, 0, 0);
+      this.gun.position.x = 0.4;
       this.body.position.y = Math.abs(Math.sin(t * 6)) * 0.35;
     } else if (g === 'dance') {
       this.body.rotation.y = Math.sin(t * 4) * 0.45;

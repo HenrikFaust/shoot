@@ -184,16 +184,12 @@ export class MenuScene {
     });
 
     // background props: containers, crates, barrels
-    s.add(boxMesh(0xc0392b, 6, 2.6, 2.4, -7, 1.3, -6));
-    s.add(boxMesh(0x2e6fb5, 6, 2.6, 2.4, -6.5, 3.9, -6.4));
-    s.add(boxMesh(0xe67e22, 2.4, 2.6, 6, 8.5, 1.3, -5));
-    s.add(boxMesh(0x9c6b3a, 1.4, 1.4, 1.4, 3.6, 0.7, 0.8));
-    s.add(boxMesh(0x8a5a30, 1.1, 1.1, 1.1, 3.9, 1.95, 0.7));
-    s.add(boxMesh(0x9c6b3a, 1.4, 1.4, 1.4, -4.2, 0.7, -1.2));
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.3, 12), new THREE.MeshLambertMaterial({ color: 0xd64541 }));
-    barrel.position.set(-3.2, 0.65, 1.4);
-    barrel.castShadow = true;
-    s.add(barrel);
+    // props stay in the background so they frame the crew instead of fighting the menu
+    s.add(boxMesh(0xc0392b, 6, 2.6, 2.4, -13, 1.3, -11));
+    s.add(boxMesh(0x2e6fb5, 6, 2.6, 2.4, -12.5, 3.9, -11.4));
+    s.add(boxMesh(0xe67e22, 2.4, 2.6, 6, 11, 1.3, -9));
+    s.add(boxMesh(0x9c6b3a, 1.4, 1.4, 1.4, 4.6, 0.7, -2.4));
+    s.add(boxMesh(0x8a5a30, 1.1, 1.1, 1.1, 4.9, 1.95, -2.5));
     // trees and hills in the back
     const trees = ['tree:oak', 'tree:default', 'tree:detailed'];
     ([[-10, -14, 5], [-4, -16, 6], [5, -15, 5.5], [11, -12, 4.5], [-13, -6, 4.8], [14, -4, 5.2], [-8, -9, 4], [9, -8, 4.4]] as const).forEach(([x, z, h], i) => {
@@ -214,7 +210,7 @@ export class MenuScene {
         s.add(b);
       }
     });
-    for (const [k, x, z, h] of [['bush:large', -5.5, 2, 1.4], ['bush:detailed', 5.5, 2.5, 1.2], ['rock:small', 4.6, 3.6, 0.6]] as const) {
+    for (const [k, x, z, h] of [['bush:large', -8, -3, 1.4], ['bush:detailed', 6.5, -1, 1.2], ['rock:small', 5.4, 1.6, 0.6]] as const) {
       const b = modelSized(k, h);
       if (b) {
         b.position.set(x, 0, z);
@@ -376,6 +372,13 @@ export class MenuScene {
     this.hero.root.position.copy(pos);
     this.hero.gesture = 'idle';
     parent.add(this.hero.root);
+  }
+
+  /** distance the depth-of-field should keep sharp for the current view (0 = no blur) */
+  get focusDistance(): number {
+    if (this.view === 'armory' || this.view === 'weapon') return 0;
+    if (this.view === 'podium') return this.camPos.distanceTo(new THREE.Vector3(PODIUM_X, 2, 0));
+    return this.camPos.distanceTo(this.hero.root.position) || 7;
   }
 
   setHeroWeapon(id: string): void {

@@ -1017,3 +1017,48 @@ body.touch #superBtn i { display: none; }
 .mapcard { height: 54px; }
 .mc-name { font-size: 13px; }
 #end.podium { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---------- polish pass ---------- */
+/* soft white scrim so the left menu column reads cleanly over the 3D scene */
+#shell::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: min(520px, 60%);
+  background: linear-gradient(90deg, rgba(238, 245, 255, 0.82) 0%, rgba(238, 245, 255, 0.55) 55%, rgba(238, 245, 255, 0) 100%);
+  pointer-events: none;
+}
+#shell:has(#pane-armory:not(.hidden))::before, #shell:has(#pane-skins:not(.hidden))::before { width: min(420px, 45%); }
+.row-item { background: rgba(255, 255, 255, 0.86); box-shadow: 0 1px 0 rgba(20, 26, 38, 0.06); }
+.row-item.selected { box-shadow: 0 6px 18px rgba(20, 26, 38, 0.12); }
+.infocard, .briefcard { box-shadow: 0 12px 30px rgba(20, 26, 38, 0.16); }
+.btn-primary { box-shadow: 0 8px 20px rgba(255, 122, 26, 0.35); }
+.tab { transition: color 0.15s, border-color 0.25s; }
+
+/* in-game announcements: smaller and higher so they never hide the action */
+#center { top: 16%; }
+#centerTitle { font-size: clamp(26px, 4.6vw, 48px); -webkit-text-stroke: 1.5px #18203a; color: #fff; }
+#centerSub { font-size: 15px; }
+#center.banner { animation: bannerIn 0.35s cubic-bezier(0.2, 1.6, 0.4, 1), bannerOut 0.4s ease-in 1.6s forwards; }
+@keyframes bannerOut { to { opacity: 0; transform: translateY(-12px); } }
+
+/* phones in portrait: compact nav and swipe rows that leave room for the crew */
+@media (max-width: 560px) {
+  .topnav { gap: 6px; padding-left: calc(8px + var(--safe-l)); padding-right: calc(8px + var(--safe-r)); }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { font-size: 15px; padding: 0 9px; letter-spacing: 1px; white-space: nowrap; }
+  .chip-s { padding: 4px 6px; font-size: 12px; }
+  .chip-s b { font-size: 15px; }
+  .iconbtn { width: 34px; height: 34px; font-size: 18px; flex: none; }
+  #shell::before { width: 100%; height: 46%; bottom: auto; background: linear-gradient(180deg, rgba(238, 245, 255, 0.85), rgba(238, 245, 255, 0)); }
+  .col-left { left: 10px; right: 10px; width: auto; top: 10px; max-height: none; overflow: visible; gap: 6px; }
+  #pane-home .modelist { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; scrollbar-width: none; }
+  #pane-home .row-item { flex: none; font-size: 15px; padding: 6px 10px; }
+  #pane-home .row-item:hover, #pane-home .row-item.selected { padding-left: 10px; }
+  .ri-icon { width: 26px; height: 26px; }
+  .maprow { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .mapcard { flex: none; width: 92px; }
+  .lbl { margin-top: 4px; font-size: 12px; }
+  .soonline { display: none; }
+  #pane-campaign .col-left { max-height: 40%; overflow-y: auto; }
+  .infocard { padding: 12px 14px; }
+  .ic-title { font-size: 24px; }
+}
