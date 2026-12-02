@@ -5,8 +5,13 @@ export interface MapTheme {
   floorB: string;
   wall: [h: number, s: number, l: number];
   crate: number;
-  tree: 'palm' | 'tree';
+  tree: 'palm' | 'tree' | 'pine' | 'jungle';
   containers: number[];
+  /** what surrounds the floating island */
+  outside?: 'water' | 'space' | 'canyon' | 'stadium' | 'ice';
+  water?: number;
+  /** cliff colour of the island sides */
+  cliff?: number;
 }
 
 export interface MapDef {
@@ -31,7 +36,7 @@ export const MAPS: MapDef[] = [
     preview: 'linear-gradient(135deg, #f4c97a, #c98b3c)',
     theme: {
       sky: 0xbfe3ff, ground: 0xf0cf8a, floorA: '#f6dca6', floorB: '#ecca8c',
-      wall: [0.09, 0.5, 0.74], crate: 0xc98a4b, tree: 'palm', containers: [0xb5651d],
+      wall: [0.09, 0.5, 0.74], crate: 0xc98a4b, tree: 'palm', containers: [0xb5651d], outside: 'water', water: 0x3fb8d8, cliff: 0xc99a5b,
     },
     half: [
       '##################',
@@ -68,7 +73,7 @@ export const MAPS: MapDef[] = [
     theme: {
       sky: 0xbfe3ff, ground: 0x3fa7e6, floorA: '#d3d9e0', floorB: '#c4cbd4',
       wall: [0.58, 0.1, 0.62], crate: 0xc98a4b, tree: 'tree',
-      containers: [0xff5a4e, 0x3d8bff, 0xffa53b, 0x3fcf6e, 0xffd23f, 0xa66cff],
+      containers: [0xff5a4e, 0x3d8bff, 0xffa53b, 0x3fcf6e, 0xffd23f, 0xa66cff], outside: 'water', water: 0x2f8fd8, cliff: 0x8a95a5,
     },
     half: [
       '##################',
@@ -104,7 +109,7 @@ export const MAPS: MapDef[] = [
     preview: 'linear-gradient(135deg, #b5523b, #6b8e4e)',
     theme: {
       sky: 0xbfe3ff, ground: 0x6cc24a, floorA: '#d6cbbb', floorB: '#c8bcab',
-      wall: [0.03, 0.55, 0.58], crate: 0xc98a4b, tree: 'tree', containers: [0x7f8c8d],
+      wall: [0.03, 0.55, 0.58], crate: 0xc98a4b, tree: 'tree', containers: [0x7f8c8d], outside: 'water', water: 0x3aa0d0, cliff: 0x9a7a52,
     },
     half: [
       '##################',
@@ -134,6 +139,195 @@ export const MAPS: MapDef[] = [
     ],
   },
 ];
+
+export const MORE_MAPS: MapDef[] = [
+  {
+    id: 'frost',
+    name: 'Frost',
+    desc: 'Schneebasis · Bunker, Tannen, Eis',
+    preview: 'linear-gradient(135deg, #e8f4ff, #7fb8e0)',
+    theme: {
+      sky: 0xd6ecff, ground: 0xf4f8ff, floorA: '#eef3f9', floorB: '#e1e9f3',
+      wall: [0.58, 0.28, 0.8], crate: 0x8a6a45, tree: 'pine', containers: [0x5d6a86, 0x7d889e, 0x2e6fb5],
+      outside: 'ice', water: 0x9fd2f0, cliff: 0xc9dff0,
+    },
+    half: [
+      '##################',
+      '#AA......k........',
+      '#A.......k...hh...',
+      '#..cc....k........',
+      '#........kkkk..c..',
+      '#####.........b...',
+      '#...#..hh.........',
+      '#.p.#......###....',
+      '#...#......#......',
+      '#..........#..cc..',
+      '#....cc...........',
+      '#A..j.........hh..',
+      '#A................',
+      '#....cc...........',
+      '#..........#..cc..',
+      '#...#......#......',
+      '#.p.#......###....',
+      '#...#..hh.........',
+      '#####.........b...',
+      '#........kkkk..c..',
+      '#..cc....k........',
+      '#A.......k...hh...',
+      '#AA......k........',
+      '##################',
+    ],
+  },
+  {
+    id: 'tempel',
+    name: 'Tempel',
+    desc: 'Dschungel · Ruinen, Büsche, Wasserfälle',
+    preview: 'linear-gradient(135deg, #3fae49, #7c8a6a 70%, #2f9a8a)',
+    theme: {
+      sky: 0xc6ecd0, ground: 0x4f9a3a, floorA: '#a9b894', floorB: '#9bab86',
+      wall: [0.22, 0.2, 0.55], crate: 0x8b5a2b, tree: 'jungle', containers: [0x7c8a6a, 0x6b7a5a, 0x8f9a78],
+      outside: 'water', water: 0x2f9a8a, cliff: 0x6b5a3a,
+    },
+    half: [
+      '##################',
+      '#AA...h...p.......',
+      '#A....h....hh.....',
+      '#.......###....p..',
+      '#..p....#.........',
+      '#.......#..k..k...',
+      '#hh..............h',
+      '#hh....kkk.......h',
+      '#......k.k...c....',
+      '#..p...........#..',
+      '#..........hh..#..',
+      '#A..j..........#..',
+      '#A...........b....',
+      '#..........hh..#..',
+      '#..p...........#..',
+      '#......k.k...c....',
+      '#hh....kkk.......h',
+      '#hh..............h',
+      '#.......#..k..k...',
+      '#..p....#.........',
+      '#.......###....p..',
+      '#A....h....hh.....',
+      '#AA...h...p.......',
+      '##################',
+    ],
+  },
+  {
+    id: 'orbit',
+    name: 'Orbit',
+    desc: 'Raumstation · Schwerelos über der Erde',
+    preview: 'linear-gradient(135deg, #0b1026, #3d8bff 70%, #ff8a1f)',
+    theme: {
+      sky: 0x0b1026, ground: 0x2a3245, floorA: '#cdd5e2', floorB: '#bfc8d6',
+      wall: [0.6, 0.14, 0.78], crate: 0x5d6a86, tree: 'tree', containers: [0x3d8bff, 0xff8a1f, 0xe1e6ee],
+      outside: 'space', cliff: 0x5d6a86,
+    },
+    half: [
+      '##################',
+      '#AA.....#.........',
+      '#A......#...kk....',
+      '#.......#...kk....',
+      '#...b.......kk....',
+      '#####...######....',
+      '#.........#.......',
+      '#..kk.....#...c...',
+      '#..kk.........c...',
+      '#.......kk........',
+      '#.......kk....###.',
+      '#A..j.............',
+      '#A................',
+      '#.......kk....###.',
+      '#.......kk........',
+      '#..kk.........c...',
+      '#..kk.....#...c...',
+      '#.........#.......',
+      '#####...######....',
+      '#...b.......kk....',
+      '#.......#...kk....',
+      '#A......#...kk....',
+      '#AA.....#.........',
+      '##################',
+    ],
+  },
+  {
+    id: 'schrott',
+    name: 'Schrott',
+    desc: 'Schrottplatz · Rost, Fässer, Container',
+    preview: 'linear-gradient(135deg, #b39a7a, #9c4a2a 70%, #4a5a6a)',
+    theme: {
+      sky: 0xf0dcc0, ground: 0x9a8060, floorA: '#b8a080', floorB: '#ab9373',
+      wall: [0.07, 0.38, 0.45], crate: 0x7a5a3a, tree: 'tree', containers: [0x9c4a2a, 0x6b6f4a, 0x4a5a6a, 0x8a3a3a],
+      outside: 'canyon', cliff: 0x7a5a3a,
+    },
+    half: [
+      '##################',
+      '#AA..b....kk......',
+      '#A........kk..cc..',
+      '#...cc...........b',
+      '#...cc..kk........',
+      '#.......kk...kkk..',
+      '#..b..............',
+      '#........c....b...',
+      '#.kkk....c........',
+      '#.kkk.......kk....',
+      '#...........kk..c.',
+      '#A..j.............',
+      '#A.......b........',
+      '#...........kk..c.',
+      '#.kkk.......kk....',
+      '#.kkk....c........',
+      '#........c....b...',
+      '#..b..............',
+      '#.......kk...kkk..',
+      '#...cc..kk........',
+      '#...cc...........b',
+      '#A........kk..cc..',
+      '#AA..b....kk......',
+      '##################',
+    ],
+  },
+  {
+    id: 'arena',
+    name: 'Arena',
+    desc: 'Stadion · Offenes Feld, Tribünen voller Fans',
+    preview: 'linear-gradient(135deg, #3fae49, #ffffff 60%, #ffd23f)',
+    theme: {
+      sky: 0xbfe3ff, ground: 0x3fae49, floorA: '#6cc24a', floorB: '#62b84a',
+      wall: [0, 0, 0.94], crate: 0xc98a4b, tree: 'tree', containers: [0xffd23f, 0x3d8bff],
+      outside: 'stadium', cliff: 0xd0d6e0,
+    },
+    half: [
+      '##################',
+      '#AA...............',
+      '#A.......c........',
+      '#....h.......k....',
+      '#..c.........k....',
+      '#.......cc........',
+      '#..k..........c...',
+      '#..k....h.........',
+      '#.........k.......',
+      '#....c....k....h..',
+      '#.................',
+      '#A..j...cc........',
+      '#A......cc........',
+      '#.................',
+      '#....c....k....h..',
+      '#.........k.......',
+      '#..k....h.........',
+      '#..k..........c...',
+      '#.......cc........',
+      '#..c.........k....',
+      '#....h.......k....',
+      '#A.......c........',
+      '#AA...............',
+      '##################',
+    ],
+  },
+];
+MAPS.push(...MORE_MAPS);
 
 /** Small test range for trying out weapons (not in the map list). */
 export const RANGE_MAP: MapDef = {

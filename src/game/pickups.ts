@@ -66,7 +66,7 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
   g.add(item);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.55, 0.75, 24),
-    new THREE.MeshBasicMaterial({ color: RING_COLOR[kind], transparent: true, opacity: 0.8 }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(RING_COLOR[kind]).multiplyScalar(1.8), transparent: true, opacity: 0.85 }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.04;

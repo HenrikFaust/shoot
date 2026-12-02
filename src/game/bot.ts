@@ -102,6 +102,7 @@ export class BotBrain {
       a.facing = turnToward(a.facing, want, d.turnSpeed * dt);
       const aligned = Math.abs(angleDiff(a.facing, want)) < 0.2;
       a.wantFire = aligned && now - this.seenAt > d.reaction && bestD < w.def.range * 0.9;
+      if (a.superCharge >= 1 && aligned && bestD < Math.min(w.def.range * 0.8, w.def.super === 'dash' ? 8 : 16)) a.wantSuper = true;
 
       const ux = (best.pos.x - a.pos.x) / bestD;
       const uz = (best.pos.z - a.pos.z) / bestD;

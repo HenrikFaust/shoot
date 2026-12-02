@@ -27,6 +27,7 @@ function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number
 }
 
 export type { HatStyle } from './looks';
+export type Gesture = 'none' | 'idle' | 'wave' | 'cheer' | 'dance' | 'salute';
 
 /** Blocky Roblox-style character built from boxes. Faces +z. */
 export class CharacterModel {
@@ -43,6 +44,9 @@ export class CharacterModel {
   private flashT = 0;
   private flashing = false;
   private gunLen = 1;
+  /** menu / podium animation; 'none' = normal gameplay pose */
+  gesture: Gesture = 'none';
+  private gt = Math.random() * 10;
 
   constructor(teamColor: number, weapon: WeaponDef, lookIn: Look = randomLook(), scale = 1) {
     const look = resolveLook(lookIn);
@@ -228,6 +232,32 @@ export class CharacterModel {
     }
   }
 
+  private applyGesture(dt: number): void {
+    this.gt += dt;
+    const t = this.gt, g = this.gesture;
+    this.armL.rotation.set(-Math.PI / 2, 0, -0.45);
+    this.body.rotation.y = 0;
+    this.body.scale.y = 1;
+    if (g === 'none') return;
+    // gentle breathing for every menu pose
+    this.body.scale.y = 1 + Math.sin(t * 2.2) * 0.012;
+    if (g === 'wave') {
+      this.armL.rotation.set(-Math.PI * 0.95, 0, -0.35 + Math.sin(t * 9) * 0.35);
+    } else if (g === 'cheer') {
+      this.armL.rotation.set(-Math.PI * 0.95, 0, -0.2);
+      this.armR.rotation.x = -Math.PI * 0.88 + Math.sin(t * 7) * 0.12;
+      this.body.position.y = Math.abs(Math.sin(t * 6)) * 0.35;
+    } else if (g === 'dance') {
+      this.body.rotation.y = Math.sin(t * 4) * 0.45;
+      this.body.position.y = Math.abs(Math.sin(t * 8)) * 0.12;
+      this.legL.rotation.x = Math.sin(t * 8) * 0.4;
+      this.legR.rotation.x = -Math.sin(t * 8) * 0.4;
+      this.armL.rotation.set(-Math.PI / 2 - Math.sin(t * 8) * 0.6, 0, -0.6);
+    } else if (g === 'salute') {
+      this.armL.rotation.set(-Math.PI * 0.72, 0.4, 0.95);
+    }
+  }
+
   hitFlash(): void {
     this.flashT = 0.1;
   }
@@ -244,6 +274,7 @@ export class CharacterModel {
     this.gun.position.z = 0.55 + this.gunLen - this.recoil * 0.22;
     this.armR.rotation.x = -Math.PI / 2 + this.recoil * 0.3;
     this.body.rotation.x = -this.recoil * 0.06;
+    this.applyGesture(dt);
 
     this.flashT -= dt;
     const on = this.flashT > 0;
@@ -303,6 +334,12 @@ export class Actor {
   jumpCooldown = 0;
   inBush = false;
   lastShot = -10;
+  /** 0..1, fills with damage dealt */
+  superCharge = 0;
+  wantSuper = false;
+  rapidUntil = 0;
+  slowUntil = 0;
+  dash: { dx: number; dz: number; t: number } | null = null;
   /** can team 0 / team 1 currently see this character? */
   readonly visible: [boolean, boolean] = [true, true];
   speedMul = 1;
@@ -318,10 +355,12 @@ export class Actor {
   readonly model: CharacterModel;
   readonly hpBar: HpBar;
   brain: BotBrain | null = null;
+  readonly look: Look;
 
   constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1, look?: Look) {
     this.weapon = new WeaponState(weapon, weaponLevel);
-    this.model = new CharacterModel(TEAM_COLORS[team], weapon, look ?? randomLook());
+    this.look = look ?? randomLook();
+    this.model = new CharacterModel(TEAM_COLORS[team], weapon, this.look);
     this.hpBar = new HpBar(TEAM_COLORS[team]);
   }
 }

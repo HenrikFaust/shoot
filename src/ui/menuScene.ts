@@ -1,17 +1,21 @@
 import * as THREE from 'three';
+import gsap from 'gsap';
 import { CharacterModel } from '../game/actor';
 import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
 import { modelSized } from '../game/assets';
 import { DEFAULT_LOOK, Look } from '../game/looks';
+import { Vfx } from '../game/vfx';
 
-export type MenuView = 'lobby' | 'armory' | 'weapon' | 'wardrobe';
+export type MenuView = 'lobby' | 'campaign' | 'armory' | 'weapon' | 'wardrobe' | 'podium';
 
 const ARMORY_X = 60;
 const VIEWER_X = 120;
+const PODIUM_X = 180;
 /** showroom background per weapon */
 export const WEAPON_COLORS: Record<string, number> = {
   pistol: 0x8e5cff, smg: 0xff7a2f, rifle: 0x2f6fe4, shotgun: 0xf2a900, sniper: 0x1fa060,
+  rocket: 0xe0452b, minigun: 0x3a8f52, crossbow: 0x6a4cc4, water: 0x1f9be0,
 };
 
 interface Pose {
@@ -53,6 +57,14 @@ export class MenuScene {
   private decorMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.22 });
   private sky = new THREE.Color(0x9fd8ff);
   private camPos = new THREE.Vector3(-1, 2.3, 6.8);
+  private crew: CharacterModel[] = [];
+  private vfx!: Vfx;
+  private podiumCrew: CharacterModel[] = [];
+  private podiumBack!: THREE.Mesh;
+  private nextGestureAt = 2;
+  private clouds: THREE.Group[] = [];
+  private plane = new THREE.Group();
+  private flags: THREE.Mesh[][] = [];
   private camLook = new THREE.Vector3(-2, 1.7, 0);
   private t = 0;
   private raycaster = new THREE.Raycaster();
@@ -66,9 +78,65 @@ export class MenuScene {
 
     this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'), DEFAULT_LOOK);
     this.buildLobby();
+    this.buildLife();
+    this.buildPodium();
+    this.vfx = new Vfx(this.scene);
     this.buildArmory();
     this.buildViewer();
     this.camera.position.copy(this.camPos);
+  }
+
+  /** Clouds, a passing plane and waving team flags keep the lobby alive. */
+  private buildLife(): void {
+    const s = this.scene;
+    const white = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    for (let i = 0; i < 9; i++) {
+      const c = new THREE.Group();
+      for (let k = 0; k < 4; k++) {
+        const b = new THREE.Mesh(box, white);
+        b.scale.set(3 + Math.random() * 3, 1.2 + Math.random(), 2 + Math.random() * 2);
+        b.position.set(k * 2.2 - 3, Math.random() * 0.8, Math.random() * 1.5);
+        c.add(b);
+      }
+      c.position.set(-40 + i * 10 + Math.random() * 5, 13 + Math.random() * 6, -28 - Math.random() * 14);
+      c.userData.speed = 0.6 + Math.random() * 0.6;
+      this.clouds.push(c);
+      s.add(c);
+    }
+    // little blocky plane with a red banner
+    const body = new THREE.MeshLambertMaterial({ color: 0xffd23f });
+    const part = (m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
+      const b = new THREE.Mesh(box, m);
+      b.scale.set(sx, sy, sz);
+      b.position.set(x, y, z);
+      this.plane.add(b);
+      return b;
+    };
+    part(body, 3, 0.7, 0.7, 0, 0, 0);
+    part(body, 0.8, 0.12, 4, 0.2, 0.1, 0);
+    part(body, 0.4, 0.8, 0.12, -1.4, 0.4, 0);
+    part(new THREE.MeshLambertMaterial({ color: 0x3b82f6 }), 0.5, 0.5, 0.5, 1.6, 0, 0);
+    part(new THREE.MeshLambertMaterial({ color: 0xef4444 }), 4, 0.8, 0.05, -4.2, 0, 0);
+    this.plane.position.set(-60, 17, -24);
+    s.add(this.plane);
+    // team flags with segmented cloth that ripples
+    ([[-6.5, -4, 0x3b82f6], [6.8, -5, 0xef4444]] as const).forEach(([x, z, color]) => {
+      const pole = new THREE.Mesh(box, new THREE.MeshLambertMaterial({ color: 0xe6ecf5 }));
+      pole.scale.set(0.18, 6, 0.18);
+      pole.position.set(x, 3, z);
+      s.add(pole);
+      const mat = new THREE.MeshLambertMaterial({ color });
+      const segs: THREE.Mesh[] = [];
+      for (let i = 0; i < 6; i++) {
+        const seg = new THREE.Mesh(box, mat);
+        seg.scale.set(0.42, 1.4, 0.06);
+        seg.position.set(x + 0.3 + i * 0.4, 5.2, z);
+        s.add(seg);
+        segs.push(seg);
+      }
+      this.flags.push(segs);
+    });
   }
 
   private buildLobby(): void {
@@ -111,6 +179,8 @@ export class MenuScene {
       m.root.position.set(x, y, z);
       m.root.rotation.y = r;
       s.add(m.root);
+      m.gesture = 'idle';
+      this.crew.push(m);
     });
 
     // background props: containers, crates, barrels
@@ -193,13 +263,13 @@ export class MenuScene {
     floor.position.set(X, 0, 5);
     s.add(floor);
 
-    const slots: [number, number][] = [[-4.6, 5.9], [0, 5.9], [4.6, 5.9], [-2.4, 2.9], [2.4, 2.9]];
+    const slots: [number, number][] = [[-4.9, 6.6], [0, 6.6], [4.9, 6.6], [-4.9, 4.3], [0, 4.3], [4.9, 4.3], [-4.9, 2.0], [0, 2.0], [4.9, 2.0]];
     WEAPONS.forEach((def, i) => {
       const [sx, sy] = slots[i];
       const holder = new THREE.Group();
       const gun = buildGun(def);
       const len = gun.userData.length as number;
-      const target = 1.4 + def.gunLength * 1.6;
+      const target = 1.2 + def.gunLength * 1.4;
       gun.scale.setScalar(target / len);
       gun.rotation.y = Math.PI / 2;
       gun.position.x = target / 2;
@@ -243,6 +313,55 @@ export class MenuScene {
     s.add(key, key.target, rim);
   }
 
+  private buildPodium(): void {
+    const s = this.scene, X = PODIUM_X;
+    const blocks: [number, number, number][] = [[0, 1.7, 0xffd23f], [-2.6, 1.15, 0xc9d1de], [2.6, 0.75, 0xe0a370]];
+    for (const [x, h, c] of blocks) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, 2.2), new THREE.MeshLambertMaterial({ color: c }));
+      b.position.set(X + x, h / 2, 0);
+      b.castShadow = b.receiveShadow = true;
+      s.add(b);
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 2.3), new THREE.MeshLambertMaterial({ color: new THREE.Color(c).multiplyScalar(0.8) }));
+      lip.position.set(X + x, h, 0);
+      s.add(lip);
+    }
+    this.podiumBack = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 1), new THREE.MeshLambertMaterial({ color: 0x2f6fe4 }));
+    this.podiumBack.position.set(X, 8, -6);
+    s.add(this.podiumBack);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshLambertMaterial({ color: 0xb9c6d8 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(X, 0, 4);
+    floor.receiveShadow = true;
+    s.add(floor);
+    const key = new THREE.SpotLight(0xffffff, 70, 30, 0.6, 0.5, 1.2);
+    key.position.set(X + 2, 10, 8);
+    key.target.position.set(X, 1.5, 0);
+    key.castShadow = true;
+    s.add(key, key.target);
+  }
+
+  /** Winners on the podium, cheering, with confetti. Order: 1st, 2nd, 3rd. */
+  showPodium(entries: { look: Look; team: 0 | 1; weapon: string }[]): void {
+    for (const m of this.podiumCrew) {
+      this.scene.remove(m.root);
+      m.dispose();
+    }
+    this.podiumCrew = [];
+    const spots: [number, number][] = [[0, 1.7], [-2.6, 1.15], [2.6, 0.75]];
+    const moves = ['cheer', 'dance', 'wave'] as const;
+    entries.slice(0, 3).forEach((e, i) => {
+      const m = new CharacterModel(e.team === 0 ? 0x3b82f6 : 0xef4444, weaponById(e.weapon), e.look);
+      m.root.position.set(PODIUM_X + spots[i][0], spots[i][1], 0);
+      m.root.rotation.y = i === 1 ? 0.35 : i === 2 ? -0.35 : 0;
+      m.gesture = moves[i];
+      this.scene.add(m.root);
+      this.podiumCrew.push(m);
+    });
+    (this.podiumBack.material as THREE.MeshLambertMaterial).color.setHex(entries[0]?.team === 1 ? 0xe0453b : 0x2f6fe4);
+    this.setView('podium');
+    for (const x of [-3, 0, 3]) this.vfx.confetti(new THREE.Vector3(PODIUM_X + x, 9, 1));
+  }
+
   /** extra spin while the wardrobe is open (drag to turn) */
   heroSpin = 0;
   private heroLook: Look = DEFAULT_LOOK;
@@ -255,6 +374,7 @@ export class MenuScene {
     this.hero.dispose();
     this.hero = new CharacterModel(0x3b82f6, weaponById(this.heroWeapon || 'rifle'), this.heroLook);
     this.hero.root.position.copy(pos);
+    this.hero.gesture = 'idle';
     parent.add(this.hero.root);
   }
 
@@ -265,8 +385,29 @@ export class MenuScene {
     void this.heroLook;
   }
 
+  private tween: gsap.core.Timeline | null = null;
+
+  /** Smooth camera flight to the pose of the current view. */
+  private flyTo(instant = false): void {
+    const p = this.pose();
+    this.tween?.kill();
+    if (instant) {
+      this.camPos.copy(p.pos);
+      this.camLook.copy(p.look);
+      return;
+    }
+    const far = this.camPos.distanceTo(p.pos) > 30;
+    const d = far ? 0.75 : 1.1;
+    const ease = far ? 'power2.inOut' : 'power3.inOut';
+    this.tween = gsap.timeline()
+      .to(this.camPos, { x: p.pos.x, y: p.pos.y, z: p.pos.z, duration: d, ease }, 0)
+      .to(this.camLook, { x: p.look.x, y: p.look.y, z: p.look.z, duration: d, ease }, 0);
+  }
+
   setView(view: MenuView, weaponId?: string): void {
+    const changed = view !== this.view || this.tween === null;
     this.view = view;
+    if (changed) this.flyTo();
     const bg = this.scene.background as THREE.Color;
     if (view === 'weapon' && weaponId) {
       bg.setHex(WEAPON_COLORS[weaponId] ?? 0x2f6fe4);
@@ -296,6 +437,14 @@ export class MenuScene {
         return narrow
           ? { pos: new THREE.Vector3(VIEWER_X, 2.8, 11), look: new THREE.Vector3(VIEWER_X, 0.2, 0) }
           : { pos: new THREE.Vector3(VIEWER_X + 2.9, 2.9, 9.5), look: new THREE.Vector3(VIEWER_X + 2.9, 2.3, 0) };
+      case 'podium':
+        return narrow
+          ? { pos: new THREE.Vector3(PODIUM_X, 3.2, 13), look: new THREE.Vector3(PODIUM_X, 3.4, 0) }
+          : { pos: new THREE.Vector3(PODIUM_X + 3.2, 3.1, 10), look: new THREE.Vector3(PODIUM_X + 3.2, 2.4, 0) };
+      case 'campaign':
+        return narrow
+          ? { pos: new THREE.Vector3(2.5, 1.8, 10), look: new THREE.Vector3(0, 2.4, 0) }
+          : { pos: new THREE.Vector3(4.6, 1.3, 6.6), look: new THREE.Vector3(-0.6, 2.1, 0) };
       case 'wardrobe':
         return narrow
           ? { pos: new THREE.Vector3(0, 2.4, 8.5), look: new THREE.Vector3(0, 3.2, 0) }
@@ -310,17 +459,13 @@ export class MenuScene {
   resize(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    if (this.tween) this.flyTo(true);
   }
 
   update(dt: number): void {
     this.t += dt;
-    const target = this.pose();
-    // jump straight to far-away views, glide within the same area
-    const far = this.camPos.distanceTo(target.pos) > 30;
-    const k = far ? 1 : 1 - Math.exp(-5 * dt);
-    this.camPos.lerp(target.pos, k);
-    this.camLook.lerp(target.look, k);
-    const sway = this.view === 'lobby' ? Math.sin(this.t * 0.3) * 0.15 : 0;
+    const sway = this.view === 'lobby' || this.view === 'campaign' ? Math.sin(this.t * 0.3) * 0.15 : 0;
+    this.animateLife(dt);
     this.camera.position.set(this.camPos.x + sway, this.camPos.y, this.camPos.z);
     this.camera.lookAt(this.camLook);
 
@@ -339,6 +484,31 @@ export class MenuScene {
     this.viewerHolder.rotation.y += dt * 0.7;
     for (const c of this.viewerDecor.children) c.rotation.y += (c.userData.spin as number) * dt;
     this.viewerHolder.position.y = 2.4 + Math.sin(this.t * 1.5) * 0.1;
+  }
+
+  private animateLife(dt: number): void {
+    for (const c of this.clouds) {
+      c.position.x += (c.userData.speed as number) * dt;
+      if (c.position.x > 55) c.position.x = -55;
+    }
+    this.plane.position.x += dt * 9;
+    this.plane.position.y = 17 + Math.sin(this.t * 0.8) * 0.6;
+    this.plane.rotation.x = Math.sin(this.t * 1.2) * 0.12;
+    if (this.plane.position.x > 70) this.plane.position.x = -70;
+    this.flags.forEach((segs, f) => segs.forEach((seg, i) => {
+      seg.rotation.y = Math.sin(this.t * 3 + i * 0.8 + f) * 0.35 * (i / segs.length + 0.2);
+      seg.position.y = 5.2 + Math.sin(this.t * 3 + i * 0.8) * 0.06 * i;
+    }));
+    // the crew changes pose every few seconds
+    if (this.t > this.nextGestureAt) {
+      this.nextGestureAt = this.t + 2.5 + Math.random() * 3;
+      const m = this.crew[(Math.random() * this.crew.length) | 0];
+      const g = (['wave', 'dance', 'cheer', 'salute', 'idle'] as const)[(Math.random() * 5) | 0];
+      if (m) m.gesture = g;
+    }
+    for (const m of this.crew) m.update(dt, 0);
+    for (const m of this.podiumCrew) m.update(dt, 0);
+    this.vfx.update(dt);
   }
 
   /** Weapon id under the given normalized device coordinates (armory only). */

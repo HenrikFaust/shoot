@@ -18,6 +18,7 @@ export class Input {
   private moveStick = new Vector2();
   private keys = new Set<string>();
   private reloadQueued = false;
+  private superQueued = false;
   private tapFireQueued = false;
   private lastTouch = 0;
   private ids: Record<Side, number | null> = { move: null, aim: null };
@@ -34,6 +35,7 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       if (e.code === 'KeyR') this.reloadQueued = true;
+      if (e.code === 'KeyE' || e.code === 'KeyQ' || e.code === 'Space') this.superQueued = true;
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -50,6 +52,7 @@ export class Input {
       this.mouseActive = true;
     });
     window.addEventListener('mousedown', (e) => {
+      if (!touchedRecently() && e.button === 2) this.superQueued = true;
       if (touchedRecently() || e.button !== 0) return;
       if (e.target instanceof Element && e.target.closest('button, .screen')) return;
       this.mouseDown = true;
@@ -156,6 +159,18 @@ export class Input {
     const r = this.reloadQueued;
     this.reloadQueued = false;
     return r;
+  }
+
+  consumeSuper(): boolean {
+    const r = this.superQueued;
+    this.superQueued = false;
+    return r;
+  }
+
+  /** wires the on-screen super button */
+  bindSuperButton(el: HTMLElement): void {
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.superQueued = true; }, { passive: false });
+    el.addEventListener('click', () => (this.superQueued = true));
   }
 
   consumeTapFire(): boolean {

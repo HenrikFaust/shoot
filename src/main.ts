@@ -1,11 +1,13 @@
 import './style.css';
 import * as THREE from 'three';
+import gsap from 'gsap';
 import { Game, MatchOptions, MatchResult } from './game/Game';
 import { Input } from './game/input';
 import { Sfx } from './game/audio';
 import { Hud } from './ui/hud';
 import { MenuScene, WEAPON_COLORS } from './ui/menuScene';
 import { loadAssets } from './game/assets';
+import { PostFX } from './game/postfx';
 import { MODE_COLORS, modeArt } from './ui/modeArt';
 import { mapThumb, renderMapThumbs } from './ui/mapThumbs';
 import { DIFFICULTIES } from './game/bot';
@@ -35,6 +37,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const input = new Input($('touch'), $('stickL'), $('stickR'), $('reloadBtn'));
+input.bindSuperButton($('superBtn'));
+const postfx = new PostFX(renderer);
 const hud = new Hud();
 const sfx = new Sfx();
 
@@ -63,6 +67,7 @@ document.body.classList.toggle('touch', input.isTouch);
 function applySettings() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * settings.quality);
   renderer.shadowMap.enabled = settings.shadows;
+  postfx.enabled = settings.post;
   sfx.setVolume(settings.sfx);
   sfx.music.setVolume(settings.music);
   resize();
@@ -70,6 +75,7 @@ function applySettings() {
 
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  postfx.setSize(window.innerWidth, window.innerHeight);
   menu.resize(window.innerWidth / window.innerHeight);
   game?.resize(window.innerWidth, window.innerHeight);
 }
@@ -90,7 +96,7 @@ function go(to: Screen) {
   for (const p of PANES) $(`pane-${p}`).classList.toggle('hidden', p !== to);
   document.querySelectorAll<HTMLElement>('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === to));
   for (const m of MODALS) $(m).classList.add('hidden');
-  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : to === 'skins' ? 'wardrobe' : 'lobby', weaponId);
+  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : to === 'skins' ? 'wardrobe' : to === 'campaign' ? 'campaign' : 'lobby', weaponId);
   menu.hovered = null;
   menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
   sfx.music.play('menu');
@@ -99,6 +105,7 @@ function go(to: Screen) {
   if (to === 'campaign') renderCampaign();
   if (to === 'armory') renderArmory();
   if (to === 'skins') renderWardrobe();
+  animateIn(to);
   if (to === 'weaponPage') renderWeaponPage();
 }
 
@@ -112,6 +119,39 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     go(to);
   });
 });
+
+/** Panels slide in, list rows follow one after another. */
+function animateIn(to: Screen) {
+  const root = to === 'weaponPage' ? $('weaponPage') : $(`pane-${to}`);
+  const rows = root.querySelectorAll('.row-item, .mapcard, .seg-s, .opt, .sw, .lbl, .soonline');
+  const cards = root.querySelectorAll('.infocard, .briefcard, .subbar, .wcard, .wpanel');
+  gsap.killTweensOf([...rows, ...cards]);
+  gsap.fromTo(rows, { x: -28, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, stagger: 0.03, ease: 'power3.out', clearProps: 'transform,opacity' });
+  gsap.fromTo(cards, { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, delay: 0.1, ease: 'back.out(1.4)', clearProps: 'transform,opacity' });
+}
+
+// springy buttons: grow on hover, squash on press, bounce back
+const SPRING = '.row-item, .btn-primary, .tab, .opt, .sw, .mapcard, .btn-line, .cta, .iconbtn, .warrow, .btn, .back';
+let springEl: Element | null = null;
+document.addEventListener('pointerover', (e) => {
+  const el = (e.target as Element).closest?.(SPRING);
+  if (el === springEl) return;
+  if (springEl) gsap.to(springEl, { scale: 1, duration: 0.25, ease: 'power2.out' });
+  springEl = el;
+  if (el && !el.classList.contains('soon')) gsap.to(el, { scale: 1.04, duration: 0.5, ease: 'elastic.out(1, 0.45)' });
+});
+document.addEventListener('pointerdown', (e) => {
+  const el = (e.target as Element).closest?.(SPRING);
+  if (el) gsap.to(el, { scale: 0.93, duration: 0.08, ease: 'power2.out' });
+});
+document.addEventListener('pointerup', (e) => {
+  const el = (e.target as Element).closest?.(SPRING);
+  if (el) gsap.to(el, { scale: 1.04, duration: 0.6, ease: 'elastic.out(1.2, 0.35)' });
+});
+
+function popIn(id: string) {
+  gsap.fromTo(`#${id} .panel`, { scale: 0.7, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' });
+}
 
 function renderChips() {
   const { rank } = rankInfo(camp.xp);
@@ -383,7 +423,9 @@ function openSettings() {
   ($('setDmg') as HTMLInputElement).checked = settings.damageNumbers;
   ($('setMinimap') as HTMLInputElement).checked = settings.minimap;
   ($('setQuality') as HTMLSelectElement).value = String(settings.quality);
+  ($('setPost') as HTMLInputElement).checked = settings.post;
   $('settings').classList.remove('hidden');
+  popIn('settings');
 }
 function readSettings() {
   settings.music = Number(($('setMusic') as HTMLInputElement).value);
@@ -393,11 +435,12 @@ function readSettings() {
   settings.damageNumbers = ($('setDmg') as HTMLInputElement).checked;
   settings.minimap = ($('setMinimap') as HTMLInputElement).checked;
   settings.quality = Number(($('setQuality') as HTMLSelectElement).value);
+  settings.post = ($('setPost') as HTMLInputElement).checked;
   applySettings();
   game?.applySettings(settings);
   persist();
 }
-for (const id of ['setMusic', 'setSfx', 'setShadows', 'setShake', 'setDmg', 'setMinimap', 'setQuality']) {
+for (const id of ['setMusic', 'setSfx', 'setShadows', 'setShake', 'setDmg', 'setMinimap', 'setQuality', 'setPost']) {
   $(id).addEventListener('input', readSettings);
 }
 $('settingsBtn').addEventListener('click', () => { sfx.unlock(); openSettings(); });
@@ -454,7 +497,10 @@ canvas.addEventListener('mousemove', (e) => {
   canvas.style.cursor = menu.hovered ? 'pointer' : 'default';
 });
 
-const WEAPON_CLASS: Record<string, string> = { pistol: 'Seitenwaffe', smg: 'Maschinenpistole', rifle: 'Sturmgewehr', shotgun: 'Nahkampf', sniper: 'Präzision' };
+const WEAPON_CLASS: Record<string, string> = {
+  pistol: 'Seitenwaffe', smg: 'Maschinenpistole', rifle: 'Sturmgewehr', shotgun: 'Nahkampf', sniper: 'Präzision',
+  rocket: 'Explosiv', minigun: 'Schwer', crossbow: 'Durchschlag', water: 'Spaß',
+};
 
 function stepWeapon(dir: number) {
   const i = WEAPONS.findIndex((w) => w.id === weaponId);
@@ -481,7 +527,7 @@ function renderWeaponPage() {
   const shown = quick ? 0 : lvl;
   $('wpLevels').innerHTML = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < shown ? 'on' : ''}"></i>`).join('');
   $('wpLvlText').textContent = quick ? 'Schnelles Spiel · frei' : lvl > 0 ? `Level ${lvl}` : `🔒 ${WEAPON_PRICES[w.id]} $`;
-  $('wpDesc').textContent = w.desc;
+  $('wpDesc').innerHTML = `${esc(w.desc)}<br><b class="super-line">⚡ ${esc(w.superName)}</b> · ${esc(w.superDesc)}`;
   const base = levelStats(w, 1);
   const up = levelStats(w, Math.max(1, lvl));
   const bars: [string, number, number, string][] = [
@@ -583,16 +629,32 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   input.reset();
   $('shell').classList.add('hidden');
   $('weaponPage').classList.add('hidden');
+  $('end').classList.remove('podium');
   for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
   lastMatch = { opts, mission, returnTo };
   game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look }, onEnd);
+  game.renderFn = (s, c, d) => postfx.render(s, c, d);
   sfx.music.play(opts.mode === 'range' ? 'off' : 'battle');
   resize();
 }
 
 function onEnd(r: MatchResult) {
   const mission = lastMatch?.mission ?? null;
+  // winners for the podium: best of the winning team (you alone in missions)
+  if (game) {
+    const team = r.winner === 1 ? 1 : 0;
+    const pool = mission ? [game.player] : game.actors.filter((a) => a.team === team && a.name !== 'Dummy' && a.name !== 'Zielscheibe');
+    const top = [...pool].sort((a, b) => b.kills - a.kills || (a.isPlayer ? -1 : 1)).slice(0, 3);
+    const podium = top.map((a) => ({ look: a.look, team: a.team, weapon: a.weapon.def.id }));
+    setTimeout(() => {
+      game?.dispose();
+      game = null;
+      hud.hide();
+      $('end').classList.add('podium');
+      menu.showPodium(podium);
+    }, 0);
+  }
   $('endTitle').textContent = r.winner === 0 ? 'SIEG!' : r.winner === 1 ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
@@ -634,6 +696,7 @@ function countUp(el: HTMLElement, to: number) {
 }
 
 function leaveMatch() {
+  $('end').classList.remove('podium');
   game?.dispose();
   game = null;
   hud.hide();
@@ -645,6 +708,7 @@ function setPaused(p: boolean) {
   game.paused = p;
   input.reset();
   $('pause').classList.toggle('hidden', !p);
+  if (p) popIn('pause');
 }
 
 input.onPause = () => {
@@ -670,7 +734,7 @@ function tick(t: number) {
     hud.crosshairAt(input.mouseX, input.mouseY, input.mouseActive && !game.paused);
   } else {
     menu.update(dt);
-    renderer.render(menu.scene, menu.camera);
+    postfx.render(menu.scene, menu.camera, dt);
     if (screen === 'armory') renderArmoryLabels();
   }
   requestAnimationFrame(tick);

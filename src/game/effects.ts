@@ -23,19 +23,21 @@ export class Effects {
 
   constructor(private scene: THREE.Scene) {}
 
-  private mat(color: number) {
-    let m = this.mats.get(color);
+  private mat(color: number, glow = 1) {
+    const key = color * 10 + glow;
+    let m = this.mats.get(key);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color });
-      this.mats.set(color, m);
+      // glow > 1 pushes the colour past the bloom threshold
+      m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(glow) });
+      this.mats.set(key, m);
     }
     return m;
   }
 
-  spawn(x: number, y: number, z: number, color: number, vx: number, vy: number, vz: number, life: number, size: number, gravity = 22): void {
+  spawn(x: number, y: number, z: number, color: number, vx: number, vy: number, vz: number, life: number, size: number, gravity = 22, glow = 1): void {
     if (this.live.length >= MAX_PARTICLES) return;
     const m = this.pool.pop() ?? new THREE.Mesh(this.geo);
-    m.material = this.mat(color);
+    m.material = this.mat(color, glow);
     m.position.set(x, y, z);
     m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     m.scale.setScalar(size);
@@ -62,17 +64,17 @@ export class Effects {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 3 + Math.random() * 5;
-      this.spawn(x, y, z, color, Math.sin(a) * s, 2 + Math.random() * 4, Math.cos(a) * s, 0.18 + Math.random() * 0.15, 0.09 + Math.random() * 0.07);
+      this.spawn(x, y, z, color, Math.sin(a) * s, 2 + Math.random() * 4, Math.cos(a) * s, 0.18 + Math.random() * 0.15, 0.09 + Math.random() * 0.07, 22, 2.5);
     }
   }
 
   muzzle(x: number, y: number, z: number, angle: number, color: number): void {
-    this.spawn(x, y, z, 0xfff3b0, 0, 0, 0, 0.05, 0.45, 0);
+    this.spawn(x, y, z, 0xfff3b0, 0, 0, 0, 0.05, 0.45, 0, 4);
     const dx = Math.sin(angle), dz = Math.cos(angle);
     for (let i = 0; i < 3; i++) {
       const s = 6 + Math.random() * 6;
       const j = (Math.random() - 0.5) * 0.6;
-      this.spawn(x, y, z, color, (dx + j * dz) * s, Math.random() * 2, (dz - j * dx) * s, 0.08, 0.1, 0);
+      this.spawn(x, y, z, color, (dx + j * dz) * s, Math.random() * 2, (dz - j * dx) * s, 0.08, 0.1, 0, 3);
     }
   }
 

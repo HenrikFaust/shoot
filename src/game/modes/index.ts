@@ -85,7 +85,7 @@ function groundRing(color: number, r: number, opacity = 0.9): THREE.Mesh {
 
 class TeamDeathmatch implements GameMode {
   readonly armorPairs = 1;
-  readonly botWeapons = ['rifle', 'smg', 'shotgun', 'pistol', 'sniper'];
+  readonly botWeapons = ['rifle', 'smg', 'shotgun', 'crossbow', 'minigun', 'sniper', 'pistol', 'rocket'];
   readonly name = 'Team-Deathmatch';
   readonly limit = 20;
   readonly goalText = `Erstes Team mit ${this.limit} Kills`;
@@ -127,7 +127,7 @@ interface Flag {
 
 class CaptureFlag implements GameMode {
   readonly armorPairs = 1;
-  readonly botWeapons = ['rifle', 'sniper', 'smg', 'rifle', 'pistol'];
+  readonly botWeapons = ['rifle', 'sniper', 'smg', 'crossbow', 'rocket', 'water'];
   readonly name = 'Flaggenangriff';
   readonly limit = 3;
   readonly goalText = `Bring die rote Flagge zu deiner Basis · ${this.limit} Eroberungen`;
@@ -253,7 +253,7 @@ class CaptureFlag implements GameMode {
 
 class ZoneControl implements GameMode {
   readonly armorPairs = 1;
-  readonly botWeapons = ['shotgun', 'smg', 'rifle', 'shotgun', 'smg'];
+  readonly botWeapons = ['shotgun', 'smg', 'minigun', 'water', 'rocket', 'rifle'];
   readonly name = 'Zonenkontrolle';
   readonly limit = 100;
   readonly goalText = `Halte die Zone · ${this.limit} Punkte gewinnen`;
@@ -320,7 +320,7 @@ class ZoneControl implements GameMode {
 
 // ------------------------------------------------------------------ Gun ladder
 
-const LADDER = ['rifle', 'smg', 'shotgun', 'sniper', 'pistol'];
+const LADDER = ['minigun', 'rifle', 'shotgun', 'crossbow', 'sniper', 'pistol'];
 const KILLS_PER_STEP = 2;
 
 class GunLadder implements GameMode {
@@ -380,7 +380,7 @@ class GunLadder implements GameMode {
 
 class LastBlock implements GameMode {
   readonly armorPairs = 1;
-  readonly botWeapons = ['rifle', 'sniper', 'shotgun', 'smg', 'rifle'];
+  readonly botWeapons = ['rifle', 'sniper', 'shotgun', 'crossbow', 'minigun'];
   readonly name = 'Letzter Block';
   readonly goalText = 'Keine Respawns · bleib in der Zone';
   readonly healthPairs = 2;

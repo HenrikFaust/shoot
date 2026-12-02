@@ -72,7 +72,9 @@ export const MISSIONS: Mission[] = [
 ];
 
 export const MAX_LEVEL = 5;
-export const WEAPON_PRICES: Record<string, number> = { pistol: 0, smg: 150, shotgun: 250, rifle: 400, sniper: 600 };
+export const WEAPON_PRICES: Record<string, number> = {
+  pistol: 0, water: 120, smg: 150, shotgun: 250, rifle: 400, crossbow: 450, sniper: 600, minigun: 750, rocket: 900,
+};
 export const HP_PER_LEVEL = 15;
 export const SPEED_PER_LEVEL = 0.04;
 

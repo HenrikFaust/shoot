@@ -37,6 +37,7 @@ export class Hud {
   readonly minimapCanvas = $('minimap') as HTMLCanvasElement;
   private streakEl = $('streak');
   private streakT = 0;
+  private superBtn = $('superBtn');
   private scorebar = $('scorebar');
   private floats: Floater[] = [];
   private last: Record<string, string> = {};
@@ -100,6 +101,17 @@ export class Hud {
       li.textContent = o.text;
       this.objectives.appendChild(li);
     }
+  }
+
+  setSuper(charge: number, name: string): void {
+    const pct = Math.round(charge * 100);
+    const key = `${pct}|${name}`;
+    if (this.last.super === key) return;
+    this.last.super = key;
+    this.superBtn.style.setProperty('--p', `${pct}%`);
+    this.superBtn.classList.toggle('ready', charge >= 1);
+    this.superBtn.title = name;
+    this.superBtn.querySelector('small')!.textContent = charge >= 1 ? name : `${pct}%`;
   }
 
   showMinimap(on: boolean): void {

@@ -24,7 +24,10 @@ Dann `http://localhost:5173` öffnen. Auf dem Handy im selben WLAN: die „Netwo
 - **Ingame:** Kill-Serien-Ansagen, Minimap, Büsche zum Verstecken, Sprungpads, zerstörbare Kisten, Westen und Healpacks
 - **Kampagne „Operation Blockfall“:** 8 Story-Missionen mit Aufgaben, Geld, Sternen und Upgrades
 - **Modi:** Team-Deathmatch, Flaggenangriff, Zonenkontrolle, Waffenleiter, Letzter Block, Schießstand
-- **Maps:** Dune, Cargo, Palermo
+- **Maps:** Dune, Cargo, Palermo, Frost, Tempel, Orbit, Schrott, Arena – alle als schwebende Inseln
+- **Waffen:** 9 Waffen, jede mit eigener Superfähigkeit (E / Leertaste / rechte Maustaste / ⚡-Knopf)
+- **Lebendiges Menü:** Kamerafahrten, Wolken, Flugzeug, wehende Fahnen, tanzende Figuren, federnde Knöpfe, Siegerehrung mit Podest
+- **Effekte:** Leuchten (Bloom), Partikel-Explosionen, Rauch und Konfetti
 - **Kleiderschrank:** Kopfbedeckung, Gesicht, Hautfarbe, Haarfarbe, Zubehör, Hose frei wählbar. Kostüme (Ninja, Pirat, Koch, Roboter, Astronaut, Ritter) mit Kampagnen-Sternen
 
 ## Fahrplan
@@ -44,4 +47,4 @@ Treffer, Explosionen, Schritte und Menü-Klicks stammen aus den Kenney-Paketen *
 
 ## Technik
 
-TypeScript · Three.js · Vite. Jeder Push auf `main` wird per GitHub Actions auf GitHub Pages veröffentlicht.
+TypeScript · Three.js · Vite · GSAP · postprocessing · three.quarks. Jeder Push auf `main` wird per GitHub Actions auf GitHub Pages veröffentlicht.

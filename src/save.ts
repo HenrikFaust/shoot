@@ -28,6 +28,8 @@ export interface Settings {
   minimap: boolean;
   /** render resolution: 1 = sharp, 0.75 = faster */
   quality: number;
+  /** bloom and colour effects */
+  post: boolean;
 }
 
 export interface SaveData {
@@ -43,11 +45,11 @@ const XP_PER_RANK = 300;
 const defaults = (): SaveData => ({
   campaign: {
     money: 0, xp: 0, stars: {}, hpLvl: 0, speedLvl: 0,
-    weapons: { pistol: 1, smg: 0, rifle: 0, shotgun: 0, sniper: 0 },
+    weapons: { pistol: 1, smg: 0, rifle: 0, shotgun: 0, sniper: 0, rocket: 0, minigun: 0, crossbow: 0, water: 0 },
     equipped: 'pistol',
   },
   quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
-  settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1 },
+  settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1, post: true },
   look: { ...DEFAULT_LOOK },
 });
 
