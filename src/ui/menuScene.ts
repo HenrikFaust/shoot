@@ -359,6 +359,24 @@ export class MenuScene {
     for (const x of [-3, 0, 3]) this.vfx.confetti(new THREE.Vector3(PODIUM_X + x, 9, 1));
   }
 
+  /** weapon id -> pass skin, used for the hero and the showroom */
+  weaponSkins: Record<string, string> = {};
+
+  /** Rebuild the showroom gun (after a skin change). */
+  refreshViewer(): void {
+    this.viewerId = '';
+    if (this.view === 'weapon') this.setView('weapon', this.lastWeapon);
+  }
+
+  private lastWeapon = '';
+  private emoteUntil = 0;
+
+  /** Lobby emote: the hero performs it for a few seconds. */
+  playEmote(g: 'wave' | 'salute' | 'cheer' | 'dance' | 'spin' | 'flex'): void {
+    this.hero.gesture = g;
+    this.emoteUntil = this.t + 3.2;
+  }
+
   /** extra spin while the wardrobe is open (drag to turn) */
   heroSpin = 0;
   private heroLook: Look = DEFAULT_LOOK;
@@ -372,6 +390,7 @@ export class MenuScene {
     this.hero = new CharacterModel(0x3b82f6, weaponById(this.heroWeapon || 'rifle'), this.heroLook);
     this.hero.root.position.copy(pos);
     this.hero.gesture = 'idle';
+    this.hero.setWeapon(weaponById(this.heroWeapon || 'rifle'), this.weaponSkins[this.heroWeapon]);
     parent.add(this.hero.root);
   }
 
@@ -382,10 +401,10 @@ export class MenuScene {
     return this.camPos.distanceTo(this.hero.root.position) || 7;
   }
 
-  setHeroWeapon(id: string): void {
-    if (id === this.heroWeapon) return;
+  setHeroWeapon(id: string, force = false): void {
+    if (id === this.heroWeapon && !force) return;
     this.heroWeapon = id;
-    this.hero.setWeapon(weaponById(id));
+    this.hero.setWeapon(weaponById(id), this.weaponSkins[id]);
     void this.heroLook;
   }
 
@@ -421,10 +440,11 @@ export class MenuScene {
       bg.copy(this.sky);
       (this.scene.fog as THREE.Fog).color.copy(this.sky);
     }
+    if (weaponId) this.lastWeapon = weaponId;
     if (view === 'weapon' && weaponId && weaponId !== this.viewerId) {
       this.viewerId = weaponId;
       this.viewerHolder.clear();
-      const gun = buildGun(weaponById(weaponId));
+      const gun = buildGun(weaponById(weaponId), true, this.weaponSkins[weaponId]);
       const len = gun.userData.length as number;
       gun.scale.setScalar(4.4 / len);
       gun.position.z = 2.2;
@@ -475,6 +495,10 @@ export class MenuScene {
 
     if (this.view === 'wardrobe') this.hero.root.rotation.y = this.heroSpin;
     else this.hero.root.rotation.y = -0.8 + Math.sin(this.t * 0.6) * 0.1;
+    if (this.emoteUntil && this.t > this.emoteUntil) {
+      this.emoteUntil = 0;
+      this.hero.gesture = 'idle';
+    }
     this.hero.update(dt, 0);
 
     for (const r of this.rack) {

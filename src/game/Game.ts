@@ -34,6 +34,8 @@ export interface MatchOptions {
   settings?: GameSettings;
   /** the player's wardrobe look */
   look?: Look;
+  /** weapon id -> pass skin id for the player */
+  weaponSkins?: Record<string, string>;
 }
 
 export interface GameSettings {
@@ -58,6 +60,15 @@ export interface MatchResult {
   money: number;
   time: number;
   allMoney: boolean;
+  stats: PlayerStats;
+}
+
+export interface PlayerStats {
+  crits: number;
+  supers: number;
+  pickups: number;
+  grenadeKills: number;
+  captures: number;
 }
 
 const BASE_SPEED = 7;
@@ -127,6 +138,10 @@ export class Game {
   private envHurtAt = 0;
   private stepT = 0;
   private aimPoint = new THREE.Vector3();
+  /** what the player did this match, for quests and the pass */
+  readonly stats: PlayerStats = { crits: 0, supers: 0, pickups: 0, grenadeKills: 0, captures: 0 };
+  private exploding = false;
+  private skins: Record<string, string> = {};
   private settings: GameSettings = { shake: true, damageNumbers: true, minimap: true, shadows: true };
   private sun!: THREE.DirectionalLight;
   private minimap: Minimap | null = null;
@@ -186,6 +201,8 @@ export class Game {
       }
     }
     this.player = this.actors[0];
+    this.skins = opts.weaponSkins ?? {};
+    this.player.model.setWeapon(this.player.weapon.def, this.skins[this.player.weapon.def.id]);
     for (const a of this.actors) this.respawn(a, true);
     this.mode.init(this);
     this.placeHealthPacks(this.mode.healthPairs);
@@ -633,6 +650,7 @@ export class Game {
     this.sfx.death(this.volumeAt(pos) + 0.2, true);
     const d = this.player.pos.distanceTo(pos);
     if (d < 14) this.addShake(0.6 * (1 - d / 14));
+    this.exploding = true;
     for (const o of this.actors) {
       if (!o.alive || o.team === owner.team) continue;
       const dist = Math.hypot(o.pos.x - pos.x, o.pos.z - pos.z);
@@ -641,6 +659,7 @@ export class Game {
       const dx = (o.pos.x - pos.x) / (dist || 1), dz = (o.pos.z - pos.z) / (dist || 1);
       this.damage(o, dmg * k, owner, dx * 4, dz * 4);
     }
+    this.exploding = false;
     for (let x = -1; x <= 1; x++) {
       for (let z = -1; z <= 1; z++) {
         const wx = pos.x + x * 2, wz = pos.z + z * 2;
@@ -655,6 +674,7 @@ export class Game {
   private useSuper(a: Actor, now: number): void {
     const def = a.weapon.def;
     a.superCharge = 0;
+    if (a.isPlayer) this.stats.supers++;
     this.vfx.sparkleRing(a.pos, def.color);
     if (a.isPlayer) {
       this.hud.streak(def.superName.toUpperCase(), def.superDesc);
@@ -940,6 +960,7 @@ export class Game {
           this.sfx.pickup(p.kind);
           this.mode.onPickup?.(this, a, p);
         }
+        if (a.isPlayer) this.stats.pickups++;
         this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : 0xffd23f);
         p.active = false;
         p.mesh.visible = false;
@@ -979,7 +1000,7 @@ export class Game {
   /** Swap a character's weapon (used by game modes). */
   setWeapon(a: Actor, def: WeaponDef): void {
     a.weapon = new WeaponState(def, a.isPlayer ? a.weapon.level : 1);
-    a.model.setWeapon(def);
+    a.model.setWeapon(def, a.isPlayer ? this.skins[def.id] : undefined);
     if (a.isPlayer) this.hud.setWeapon(def.name);
   }
 
@@ -1009,7 +1030,10 @@ export class Game {
     if (by.isPlayer) {
       if (this.settings.damageNumbers) this.hud.damageNumber(v.pos, amount, v.hp <= 0, crit);
       this.hud.hitMarker();
-      if (crit) this.sfx.crit();
+      if (crit) {
+        this.sfx.crit();
+        this.stats.crits++;
+      }
       else this.sfx.hit();
     }
     if (v.isPlayer) {
@@ -1034,6 +1058,7 @@ export class Game {
     if (by) by.kills++;
     if (this.endTimer < 0) this.mode.onKill(this, by, v);
     this.hud.killfeed(by, v, by ? by.weapon.def.name : 'Zone');
+    if (by?.isPlayer && this.exploding) this.stats.grenadeKills++;
     if (by?.isPlayer) {
       if (this.campaign) {
         this.money += MONEY_PER_KILL;
@@ -1084,6 +1109,7 @@ export class Game {
       money: this.money,
       time: this.time,
       allMoney: this.mode.allMoney?.() ?? false,
+      stats: { ...this.stats },
     });
   }
 

@@ -1104,3 +1104,96 @@ body.touch #superBtn i { display: none; }
 #grenadeBtn.empty { opacity: 0.4; }
 body.touch #grenadeBtn { right: auto; left: calc(100% - 290px - var(--safe-r)); bottom: auto; top: calc(100% - 110px - var(--safe-b)); }
 body.touch #grenadeBtn i { display: none; }
+
+/* ---------- progression: profile chip, daily quests, pass, emotes, skins ---------- */
+.profile-chip { display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; background: #fff; border: 1px solid var(--line); color: var(--ink); font-family: var(--cond); }
+.pc-av { width: 30px; height: 30px; display: grid; place-items: center; background: var(--acc); color: #fff; font-weight: 800; font-size: 17px; }
+.pc-name { font-size: 16px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+.pc-tier { min-width: 24px; padding: 1px 6px; background: #141a26; color: #ffd23f; font-weight: 800; font-size: 14px; text-align: center; }
+.tab.dot::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--acc); vertical-align: middle; box-shadow: 0 0 8px var(--acc); }
+
+.dailycard {
+  position: absolute; right: calc(28px + var(--safe-r)); top: 26px; width: min(340px, calc(100% - 56px));
+  padding: 14px 16px; color: var(--ink); background: rgba(255, 255, 255, 0.9); border-top: 4px solid #141a26;
+  box-shadow: 0 12px 30px rgba(20, 26, 38, 0.16);
+}
+.dc-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 18px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; }
+.dc-head small { font-size: 12px; color: var(--soft); letter-spacing: 1px; }
+.quest { margin-top: 10px; }
+.q-top { display: flex; justify-content: space-between; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: 0.5px; }
+.q-top b { color: var(--soft); }
+.q-bar { height: 6px; margin-top: 4px; background: #e6ecf5; }
+.q-bar div { height: 100%; background: var(--acc); transition: width 0.4s; }
+.quest.done .q-bar div { background: #22b35a; }
+.quest.claimed { opacity: 0.45; }
+.quest.claimed .q-top span { text-decoration: line-through; }
+.q-claim { margin-top: 6px; width: 100%; border-color: #22b35a; color: #138a43; }
+.dc-pass { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+.dc-bar { flex: 1; height: 6px; background: #e6ecf5; }
+#dcBar { height: 100%; background: #141a26; }
+.newsline { margin-top: 10px; font-family: 'Rubik', sans-serif; font-size: 12px; font-weight: 600; color: var(--soft); }
+.newsline b { font-family: var(--cond); font-size: 12px; letter-spacing: 1px; color: #fff; background: #e03b3b; padding: 1px 5px; margin-right: 4px; }
+
+.emotebar { position: absolute; left: 50%; bottom: calc(26px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 6px; }
+.emote { padding: 6px 12px; font-size: 15px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--ink); background: rgba(255, 255, 255, 0.85); border-bottom: 3px solid transparent; }
+.emote:hover { border-bottom-color: var(--acc); }
+.emote.locked { opacity: 0.5; cursor: default; }
+
+.passhead { position: absolute; left: calc(28px + var(--safe-l)); right: calc(28px + var(--safe-r)); top: 22px; display: flex; align-items: center; gap: 20px; padding: 14px 18px; background: rgba(255, 255, 255, 0.92); border-top: 4px solid var(--acc); color: var(--ink); }
+.ph-tier { font-size: 34px; font-weight: 800; text-transform: uppercase; line-height: 1; }
+.ph-bar { flex: 1; height: 14px; background: #e6ecf5; position: relative; }
+#passBar { height: 100%; background: linear-gradient(90deg, var(--acc), #ffd23f); }
+.ph-bar span { position: absolute; right: 0; top: 18px; font-size: 13px; font-weight: 700; color: var(--soft); }
+.passhead .btn-primary { margin: 0; padding: 10px 18px; font-size: 18px; }
+.passhead .btn-primary:disabled { filter: grayscale(1); opacity: 0.5; }
+.passtrack { position: absolute; left: 0; right: 0; top: 130px; display: flex; gap: 10px; overflow-x: auto; padding: 10px calc(28px + var(--safe-r)) 16px calc(28px + var(--safe-l)); scrollbar-width: thin; }
+.tiercard {
+  flex: none; width: 118px; height: 168px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 10px 8px; background: rgba(255, 255, 255, 0.82); color: var(--ink); border: 2px solid transparent; cursor: default;
+}
+.tiercard.special { background: rgba(255, 246, 234, 0.95); }
+.tiercard.open { border-color: var(--acc); cursor: pointer; box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.25); }
+.tiercard.got { opacity: 0.55; }
+.tc-n { font-size: 20px; font-weight: 800; }
+.tc-name { font-size: 14px; font-weight: 700; text-align: center; text-transform: uppercase; letter-spacing: 0.5px; line-height: 1.1; }
+.tc-state { font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--acc); }
+.tiercard.got .tc-state { color: #138a43; }
+.ri-cash, .ri-emote { width: 52px; height: 52px; display: grid; place-items: center; font-size: 28px; font-weight: 800; color: #fff; background: #22b35a; }
+.ri-emote { background: #8e5cff; }
+.ri-skin { width: 52px; height: 52px; border: 3px solid #141a26; transform: rotate(8deg); }
+.passquests { position: absolute; left: calc(28px + var(--safe-l)); bottom: calc(46px + var(--safe-b)); width: min(380px, calc(100% - 56px)); padding: 12px 16px; background: rgba(255, 255, 255, 0.9); color: var(--ink); }
+.passhint { position: absolute; right: calc(28px + var(--safe-r)); bottom: calc(20px + var(--safe-b)); font-size: 14px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--soft); text-shadow: 0 1px 0 #fff; }
+
+.skins-lbl { margin-top: 12px; color: #4d586d; }
+.skinrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.skin-sw { width: 34px; height: 34px; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(20, 26, 38, 0.2); font-size: 13px; }
+.skin-sw.selected { outline: 3px solid #ff7a1a; outline-offset: 1px; }
+.skin-sw.locked { filter: grayscale(0.8); opacity: 0.5; cursor: default; }
+
+.endpass { margin-top: 12px; text-align: left; }
+.ep-row { display: flex; justify-content: space-between; font-weight: 800; }
+.ep-row b { color: #ff7a1a; font-family: var(--display); font-weight: normal; font-size: 20px; }
+.ep-bar { height: 8px; background: #e6ecf5; margin: 4px 0; }
+.ep-bar div { height: 100%; background: linear-gradient(90deg, #ff7a1a, #ffd23f); }
+.ep-tier { font-size: 13px; font-weight: 700; color: #5d6a86; }
+.ep-tier em { font-style: normal; color: #ff7a1a; }
+.ep-quest { margin-top: 4px; font-size: 13px; font-weight: 700; color: #138a43; }
+
+.panel.profile input { font: inherit; padding: 6px 10px; width: 60%; border: 2px solid #d7e1f0; border-radius: 8px; }
+.pstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
+.pstats div { background: #f3f6fb; border-radius: 10px; padding: 8px 6px; }
+.pstats small { display: block; color: #5d6a86; font-size: 11px; font-weight: 600; }
+.pstats b { font-family: var(--display); font-weight: normal; font-size: 18px; }
+
+@media (max-width: 560px) {
+  .dailycard, .emotebar { display: none; }
+  .profile-chip .pc-name { display: none; }
+  .passhead { flex-wrap: wrap; left: 10px; right: 10px; top: 10px; gap: 10px; }
+  .passtrack { top: 150px; }
+  .tiercard { width: 96px; height: 140px; }
+  .passquests { left: 10px; right: 10px; width: auto; bottom: 10px; }
+  .passhint { display: none; }
+}
+@media (min-width: 561px) and (max-height: 520px) {
+  .dailycard { display: none; }
+}

@@ -28,7 +28,7 @@ function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number
 }
 
 export type { HatStyle } from './looks';
-export type Gesture = 'none' | 'idle' | 'wave' | 'cheer' | 'dance' | 'salute';
+export type Gesture = 'none' | 'idle' | 'wave' | 'cheer' | 'dance' | 'salute' | 'spin' | 'flex';
 
 /** Blocky Roblox-style character built from boxes. Faces +z. */
 export class CharacterModel {
@@ -207,10 +207,14 @@ export class CharacterModel {
     return m;
   }
 
-  setWeapon(def: WeaponDef): void {
+  /** pass skin id for the gun (player only) */
+  skin: string | undefined;
+
+  setWeapon(def: WeaponDef, skin = this.skin): void {
+    this.skin = skin;
     this.gunLen = def.gunLength;
     this.gun.clear();
-    const g = buildGun(def);
+    const g = buildGun(def, true, skin);
     g.scale.setScalar((def.gunLength + 0.45) / (g.userData.length as number));
     this.gun.add(g);
     this.gun.position.z = 0.55 + def.gunLength;
@@ -268,6 +272,15 @@ export class CharacterModel {
       this.legL.rotation.x = Math.sin(t * 8) * 0.4;
       this.legR.rotation.x = -Math.sin(t * 8) * 0.4;
       this.armL.rotation.set(-Math.PI / 2 - Math.sin(t * 8) * 0.6, 0, -0.6);
+    } else if (g === 'spin') {
+      this.body.rotation.y = t * 9;
+      this.body.position.y = Math.abs(Math.sin(t * 4.5)) * 0.25;
+    } else if (g === 'flex') {
+      this.armL.rotation.set(-Math.PI * 0.85, 0, -1.1 + Math.sin(t * 6) * 0.15);
+      this.armR.rotation.set(-Math.PI * 0.85, 0, 1.1 - Math.sin(t * 6) * 0.15);
+      this.gun.position.x = 0.4;
+      this.gun.rotation.set(0, 0, 0);
+      this.body.scale.set(1.04 + Math.sin(t * 6) * 0.03, 1, 1.04);
     } else if (g === 'salute') {
       this.armL.rotation.set(-Math.PI * 0.72, 0.4, 0.95);
     }

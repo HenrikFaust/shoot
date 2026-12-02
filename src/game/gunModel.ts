@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toon } from './toon';
 import type { WeaponDef } from './weapons';
 import { model } from './assets';
+import { SKINS } from '../progress';
 
 /** Kenney blasters are modelled with the muzzle towards -z; flip so it points +z. */
 const GLB_YAW = Math.PI;
@@ -105,9 +106,24 @@ function lighten(c: number, k: number): number {
  * Blocky gun model. The returned group's muzzle sits at z = 0 and the
  * gun extends towards -z; userData.length holds its total length.
  */
-export function buildGun(def: WeaponDef, castShadow = true): THREE.Group {
+/** Tint and glow a built gun with a pass skin (gold, neon …). */
+function applySkin(g: THREE.Group, skinId?: string): THREE.Group {
+  const skin = SKINS.find((s) => s.id === skinId);
+  if (!skin || skin.id === 'default') return g;
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.outline) return;
+    const mat = (m.material as THREE.MeshToonMaterial).clone();
+    mat.color = new THREE.Color(skin.color);
+    mat.emissive = new THREE.Color(skin.color).multiplyScalar(skin.glow);
+    m.material = mat;
+  });
+  return g;
+}
+
+export function buildGun(def: WeaponDef, castShadow = true, skinId?: string): THREE.Group {
   const glb = model(`gun:${def.id}`);
-  if (glb) return wrapGlb(glb);
+  if (glb) return applySkin(wrapGlb(glb), skinId);
   const g = new THREE.Group();
   const parts = (PARTS[def.id] ?? PARTS.rifle)(lighten(def.color, 0.15));
   for (const [c, sx, sy, sz, x, y, z, rx] of parts) {

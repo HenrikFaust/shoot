@@ -189,6 +189,7 @@ class CaptureFlag implements GameMode {
           const ownFlag = this.flags[c.team];
           if (ownFlag.atHome && c.pos.distanceTo(ownFlag.home) < 2.4) {
             this.scores[c.team]++;
+            if (c.isPlayer) g.stats.captures++;
             this.resetFlag(f);
             g.announce(c.team === 0 ? 'CAPTURED!' : 'Red captured!', `${this.scores[0]} : ${this.scores[1]}`);
           }

@@ -18,6 +18,7 @@ export interface QuickSave {
 }
 
 import { DEFAULT_LOOK, Look } from './game/looks';
+import { Progress, defaultProgress } from './progress';
 
 export interface Settings {
   music: number;
@@ -39,6 +40,7 @@ export interface SaveData {
   quick: QuickSave;
   settings: Settings;
   look: Look;
+  progress: Progress;
 }
 
 const KEY = 'shooters.save.v2';
@@ -53,6 +55,7 @@ const defaults = (): SaveData => ({
   quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
   settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1, post: true, aimAssist: 0.5, vibrate: true },
   look: { ...DEFAULT_LOOK },
+  progress: defaultProgress(),
 });
 
 export function loadSave(): SaveData {
@@ -66,6 +69,7 @@ export function loadSave(): SaveData {
         quick: { ...d.quick, ...p.quick },
         settings: { ...d.settings, ...p.settings },
         look: { ...d.look, ...p.look },
+        progress: { ...d.progress, ...p.progress, stats: { ...d.progress.stats, ...p.progress?.stats } },
       };
     }
   } catch {

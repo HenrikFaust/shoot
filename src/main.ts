@@ -17,6 +17,10 @@ import { MODES } from './game/modes';
 import { loadSave, rankInfo, writeSave } from './save';
 import { ACCESSORIES, COSTUMES, FACES, HAIR_COLORS, HATS, Look, PANTS_COLORS, SKIN_TONES } from './game/looks';
 import {
+  EMOTES, NEWS, PASS, QUEST_CASH, QUEST_XP, Reward, SKINS, TIERS, XP_PER_TIER, applyMatch, favouriteWeapon,
+  refreshQuests, rewardName, tierOf, tierProgress,
+} from './progress';
+import {
   CAMPAIGN_INTRO, CAMPAIGN_TITLE, HP_PER_LEVEL, MAX_LEVEL, MISSIONS, Mission, SPEED_PER_LEVEL, WEAPON_PRICES,
   applyOutcome, missionOutcome, missionUnlocked, starTexts, upgradeCost, weaponUpgradeCost,
 } from './campaign';
@@ -25,9 +29,9 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** home = Spielen tab; the shell (top tabs) is visible on every screen but the weapon showroom */
-type Screen = 'home' | 'campaign' | 'armory' | 'skins' | 'weaponPage';
-const PANES: Screen[] = ['home', 'campaign', 'armory', 'skins'];
-const MODALS = ['pause', 'end', 'settings'];
+type Screen = 'home' | 'campaign' | 'armory' | 'skins' | 'pass' | 'weaponPage';
+const PANES: Screen[] = ['home', 'campaign', 'armory', 'skins', 'pass'];
+const MODALS = ['pause', 'end', 'settings', 'profile'];
 
 // ---------------------------------------------------------------- setup
 
@@ -53,6 +57,9 @@ const menu = new MenuScene();
 const save = loadSave();
 const camp = save.campaign;
 const settings = save.settings;
+const prog = save.progress;
+refreshQuests(prog);
+menu.weaponSkins = prog.weaponSkins;
 menu.setHeroLook(save.look);
 
 let game: Game | null = null;
@@ -102,7 +109,15 @@ function go(to: Screen) {
   menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
   sfx.music.play('menu');
   renderChips();
-  if (to === 'home') renderPlay();
+  if (to === 'home') {
+    renderPlay();
+    renderDaily();
+    renderDailyExtras();
+  }
+  if (to === 'pass') {
+    renderPass();
+    renderQuests($('passQuests'));
+  }
   if (to === 'campaign') renderCampaign();
   if (to === 'armory') renderArmory();
   if (to === 'skins') renderWardrobe();
@@ -155,6 +170,11 @@ function popIn(id: string) {
 }
 
 function renderChips() {
+  $('pcName').textContent = prog.name;
+  $('pcAvatar').textContent = (prog.name[0] ?? 'P').toUpperCase();
+  $('pcTier').textContent = String(tierOf(prog.xp));
+  const claimable = Array.from({ length: tierOf(prog.xp) }, (_, i) => i + 1).some((t) => !prog.claimed.includes(t));
+  document.querySelector('.tab[data-go="pass"]')?.classList.toggle('dot', claimable);
   const { rank } = rankInfo(camp.xp);
   document.querySelectorAll('.cRank').forEach((e) => (e.textContent = String(rank)));
   document.querySelectorAll('.cMoney').forEach((e) => (e.textContent = String(camp.money)));
@@ -413,6 +433,154 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', () => (dragX = null));
 
+// ---------------------------------------------------------------- pass, quests, profile, emotes
+
+function grant(r: Reward) {
+  if (r.kind === 'cash') camp.money += r.amount;
+  if (r.kind === 'skin' && !prog.skins.includes(r.id)) prog.skins.push(r.id);
+  if (r.kind === 'emote' && !prog.emotes.includes(r.id)) prog.emotes.push(r.id);
+}
+
+function claimTier(t: number) {
+  if (prog.claimed.includes(t) || tierOf(prog.xp) < t) return;
+  prog.claimed.push(t);
+  grant(PASS[t - 1]);
+  sfx.buy();
+  persist();
+}
+
+const rewardIcon = (r: Reward) => {
+  if (r.kind === 'cash') return '<span class="ri-cash">$</span>';
+  if (r.kind === 'emote') return '<span class="ri-emote">♪</span>';
+  const s = SKINS.find((x) => x.id === r.id)!;
+  const c = `#${s.color.toString(16).padStart(6, '0')}`;
+  return `<span class="ri-skin" style="background:${c};box-shadow:0 0 ${s.glow * 18}px ${c}"></span>`;
+};
+
+function renderPass() {
+  const tier = tierOf(prog.xp);
+  $('passTier').textContent = String(tier);
+  $('passBar').style.width = `${tierProgress(prog.xp) * 100}%`;
+  $('passXp').textContent = tier >= TIERS ? 'Max tier' : `${prog.xp % XP_PER_TIER} / ${XP_PER_TIER} XP`;
+  const track = $('passTrack');
+  track.innerHTML = '';
+  PASS.forEach((r, i) => {
+    const t = i + 1;
+    const got = prog.claimed.includes(t), open = tier >= t;
+    const card = document.createElement('button');
+    card.className = 'tiercard' + (got ? ' got' : open ? ' open' : '') + (r.kind !== 'cash' ? ' special' : '');
+    card.innerHTML = `<span class="tc-n">${t}</span>${rewardIcon(r)}<span class="tc-name">${esc(rewardName(r))}</span><span class="tc-state">${got ? '✔ Claimed' : open ? 'Claim' : '🔒'}</span>`;
+    if (open && !got) card.onclick = () => { claimTier(t); renderPass(); };
+    track.appendChild(card);
+  });
+  const cur = track.children[Math.max(0, tier - 2)] as HTMLElement | undefined;
+  cur?.scrollIntoView({ inline: 'start', block: 'nearest' });
+  ($('passClaimAll') as HTMLButtonElement).disabled = !PASS.some((_, i) => tier >= i + 1 && !prog.claimed.includes(i + 1));
+}
+$('passClaimAll').addEventListener('click', () => {
+  for (let t = 1; t <= tierOf(prog.xp); t++) claimTier(t);
+  renderPass();
+});
+
+function renderDaily() {
+  renderQuests($('dailyList'));
+  renderQuests($('passQuests'));
+}
+
+function renderQuests(list: HTMLElement) {
+  refreshQuests(prog);
+  list.innerHTML = '';
+  for (const q of prog.quests.list) {
+    const done = q.progress >= q.goal;
+    const row = document.createElement('div');
+    row.className = 'quest' + (q.claimed ? ' claimed' : done ? ' done' : '');
+    row.innerHTML = `<div class="q-top"><span>${esc(q.text)}</span><b>${q.progress}/${q.goal}</b></div><div class="q-bar"><div style="width:${(q.progress / q.goal) * 100}%"></div></div>`;
+    if (done && !q.claimed) {
+      const b = document.createElement('button');
+      b.className = 'btn-line q-claim';
+      b.textContent = `Claim +${QUEST_XP} XP · ${QUEST_CASH} $`;
+      b.onclick = () => {
+        q.claimed = true;
+        prog.xp += QUEST_XP;
+        camp.money += QUEST_CASH;
+        sfx.buy();
+        persist();
+        renderDaily();
+        if (screen === 'pass') renderPass();
+      };
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+}
+
+function renderDailyExtras() {
+  const hrs = 24 - new Date().getUTCHours();
+  $('dailyReset').textContent = `new in ${hrs} h`;
+  $('dcTier').textContent = String(tierOf(prog.xp));
+  $('dcBar').style.width = `${tierProgress(prog.xp) * 100}%`;
+  const n = NEWS[Math.floor(Date.now() / 86400000) % NEWS.length];
+  $('newsLine').innerHTML = `<b>NEW</b> ${esc(n.title)} · <span>${esc(n.text)}</span>`;
+  const bar = $('emoteBar');
+  bar.innerHTML = '';
+  for (const e of EMOTES) {
+    const b = document.createElement('button');
+    const owned = prog.emotes.includes(e.id);
+    b.className = 'emote' + (owned ? '' : ' locked');
+    b.textContent = owned ? e.name : `🔒 ${e.name}`;
+    b.title = owned ? 'Play emote' : 'Unlock it in the pass';
+    if (owned) b.onclick = () => { sfx.select(); menu.playEmote(e.id); };
+    bar.appendChild(b);
+  }
+}
+
+function openProfile() {
+  sfx.ui();
+  ($('profName') as HTMLInputElement).value = prog.name;
+  const s = prog.stats;
+  const fav = favouriteWeapon(prog);
+  const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : String(s.kills);
+  const cells: [string, string][] = [
+    ['Pass tier', `${tierOf(prog.xp)} / ${TIERS}`], ['Matches', String(s.matches)], ['Wins', String(s.wins)],
+    ['Win rate', s.matches ? `${Math.round((s.wins / s.matches) * 100)}%` : '–'], ['Kills', String(s.kills)], ['K/D', kd],
+    ['Crits', String(s.crits)], ['Favourite', fav ? weaponById(fav).name : '–'], ['Campaign stars', `${totalStars()} ★`],
+  ];
+  $('profStats').innerHTML = cells.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('');
+  $('profile').classList.remove('hidden');
+  popIn('profile');
+}
+$('profileBtn').addEventListener('click', () => { sfx.unlock(); openProfile(); });
+$('profileClose').addEventListener('click', () => { sfx.ui(); $('profile').classList.add('hidden'); });
+$('profName').addEventListener('input', () => {
+  prog.name = (($('profName') as HTMLInputElement).value.trim() || 'Player').slice(0, 14);
+  persist();
+});
+
+function renderSkinRow(w: string) {
+  const row = $('wpSkins');
+  row.innerHTML = '';
+  const current = prog.weaponSkins[w] ?? 'default';
+  for (const s of SKINS) {
+    const owned = prog.skins.includes(s.id);
+    const b = document.createElement('button');
+    const c = `#${s.color.toString(16).padStart(6, '0')}`;
+    b.className = 'skin-sw' + (current === s.id ? ' selected' : '') + (owned ? '' : ' locked');
+    b.style.background = s.id === 'default' ? 'linear-gradient(135deg,#4a505e,#8d96a8)' : c;
+    if (s.glow > 0.5) b.style.boxShadow = `0 0 12px ${c}`;
+    b.title = owned ? s.name : `${s.name} · unlock in the pass`;
+    b.innerHTML = owned ? '' : '🔒';
+    if (owned) b.onclick = () => {
+      prog.weaponSkins[w] = s.id;
+      sfx.select();
+      persist();
+      menu.refreshViewer();
+      menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon, true);
+      renderSkinRow(w);
+    };
+    row.appendChild(b);
+  }
+}
+
 // ---------------------------------------------------------------- settings
 
 function openSettings() {
@@ -524,6 +692,7 @@ $('wpRange').addEventListener('click', () => {
 
 function renderWeaponPage() {
   const w = weaponById(weaponId);
+  renderSkinRow(w.id);
   const quick = armoryCtx === 'quick';
   const lvl = quick ? 1 : camp.weapons[w.id];
   $('wpName').textContent = w.name;
@@ -638,7 +807,7 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
   lastMatch = { opts, mission, returnTo };
-  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look }, onEnd);
+  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look, weaponSkins: prog.weaponSkins }, onEnd);
   if (opts.mode !== 'range') playIntro(game, opts, mission);
   game.renderFn = (s, c, d) => {
     postfx.focus = 0;
@@ -697,6 +866,20 @@ function playIntro(g: Game, opts: MatchOptions, mission: Mission | null) {
 
 function onEnd(r: MatchResult) {
   const mission = lastMatch?.mission ?? null;
+  // pass XP, stats and daily quests for every real match
+  if (lastMatch && lastMatch.opts.mode !== 'range') {
+    const mp = applyMatch(prog, {
+      won: r.winner === 0, kills: r.kills, deaths: r.deaths, weapon: lastMatch.opts.weapon, mode: lastMatch.opts.mode, ...r.stats,
+    });
+    persist();
+    const tierUp = mp.tierAfter > mp.tierBefore;
+    $('endPass').innerHTML = `<div class="ep-row"><span>Pass XP</span><b>+${mp.xp}</b></div>` +
+      `<div class="ep-bar"><div style="width:${tierProgress(prog.xp) * 100}%"></div></div>` +
+      `<div class="ep-tier">Tier ${tierOf(prog.xp)}${tierUp ? ' · <em>TIER UP!</em>' : ''}</div>` +
+      mp.questsDone.map((q) => `<div class="ep-quest">✔ Quest done: ${esc(q)}</div>`).join('');
+  } else {
+    $('endPass').innerHTML = '';
+  }
   // winners for the podium: best of the winning team (you alone in missions)
   if (game) {
     const team = r.winner === 1 ? 1 : 0;

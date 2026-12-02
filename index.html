@@ -58,8 +58,10 @@
             <button class="tab" data-go="campaign">Campaign</button>
             <button class="tab" data-go="armory">Weapons</button>
             <button class="tab" data-go="skins">Skins</button>
+            <button class="tab" data-go="pass">Pass</button>
           </nav>
           <div class="topright">
+            <button class="profile-chip" id="profileBtn"><span class="pc-av" id="pcAvatar">P</span><span class="pc-name" id="pcName">Player</span><span class="pc-tier" id="pcTier">1</span></button>
             <span class="chip-s">Rank <b class="cRank">1</b></span>
             <span class="chip-s money">$ <b class="cMoney">0</b></span>
             <button class="iconbtn" id="settingsBtn" aria-label="Settings">⚙</button>
@@ -82,6 +84,13 @@
             <div class="ic-row"><span>Weapon</span><b id="playWeapon"></b><button class="btn-line" data-go="armory" data-ctx="quick">Change</button></div>
             <button class="btn-primary" id="playStart">Find match</button>
           </div>
+          <div class="dailycard" id="dailyCard">
+            <div class="dc-head"><span>Daily quests</span><small id="dailyReset"></small></div>
+            <div id="dailyList"></div>
+            <div class="dc-pass"><span>Pass tier <b id="dcTier">0</b></span><div class="dc-bar"><div id="dcBar"></div></div></div>
+            <div class="newsline" id="newsLine"></div>
+          </div>
+          <div class="emotebar" id="emoteBar"></div>
         </section>
 
         <section class="pane" id="pane-campaign">
@@ -115,6 +124,17 @@
           <div id="rackLabels"></div>
         </section>
 
+        <section class="pane" id="pane-pass">
+          <div class="passhead">
+            <div><div class="lbl">Season 1 · Blockfall Pass</div><div class="ph-tier">Tier <b id="passTier">0</b> / 30</div></div>
+            <div class="ph-bar"><div id="passBar"></div><span id="passXp"></span></div>
+            <button class="btn-primary" id="passClaimAll">Claim all</button>
+          </div>
+          <div class="passtrack" id="passTrack"></div>
+          <div class="passquests"><div class="lbl">Daily quests</div><div id="passQuests"></div></div>
+          <div class="passhint">Earn pass XP in every match and from daily quests.</div>
+        </section>
+
         <section class="pane" id="pane-skins">
           <div class="col-left">
             <div class="lbl">Wardrobe</div>
@@ -146,6 +166,8 @@
           <p id="wpDesc"></p>
           <div id="wpStats"></div>
           <div class="box" id="wpCampaign"></div>
+          <div class="lbl skins-lbl">Weapon skin</div>
+          <div class="skinrow" id="wpSkins"></div>
           <button class="btn range" id="wpRange">🎯 Try it out</button>
         </div>
       </div>
@@ -168,6 +190,15 @@
         </div>
         <div class="mi-tip" id="miTip"></div>
         <div class="mi-bar"><div id="miBarFill"></div></div>
+      </div>
+
+      <div id="profile" class="screen dim hidden">
+        <div class="panel profile">
+          <h1>PROFILE</h1>
+          <label class="set"><span>Name</span><input id="profName" maxlength="14" autocomplete="off" spellcheck="false"></label>
+          <div class="pstats" id="profStats"></div>
+          <button class="cta" id="profileClose">DONE</button>
+        </div>
       </div>
 
       <div id="settings" class="screen dim hidden">
@@ -199,6 +230,7 @@
             <div class="campOnly"><small>XP</small><b id="endXp">+0</b></div>
           </div>
           <div id="levelUp" class="hidden">RANK UP!</div>
+          <div class="endpass" id="endPass"></div>
           <button class="cta" id="againBtn">PLAY AGAIN</button>
           <button class="ghost" id="menuBtn">Back to menu</button>
         </div>
