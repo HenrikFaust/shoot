@@ -12,6 +12,8 @@ export interface MapTheme {
   water?: number;
   /** cliff colour of the island sides */
   cliff?: number;
+  /** two greens for the grass clumps (light, dark) */
+  bush?: [number, number];
 }
 
 export interface MapDef {
@@ -36,7 +38,7 @@ export const MAPS: MapDef[] = [
     preview: 'linear-gradient(135deg, #f4c97a, #c98b3c)',
     theme: {
       sky: 0xbfe3ff, ground: 0xf0cf8a, floorA: '#f6dca6', floorB: '#ecca8c',
-      wall: [0.09, 0.5, 0.74], crate: 0xc98a4b, tree: 'palm', containers: [0xb5651d], outside: 'water', water: 0x3fb8d8, cliff: 0xc99a5b,
+      wall: [0.09, 0.5, 0.74], crate: 0xc98a4b, tree: 'palm', containers: [0xb5651d], outside: 'water', water: 0x3fb8d8, cliff: 0xc99a5b, bush: [0x9cc94a, 0x5f8a2a],
     },
     half: [
       '##################',
@@ -149,7 +151,7 @@ export const MORE_MAPS: MapDef[] = [
     theme: {
       sky: 0xd6ecff, ground: 0xf4f8ff, floorA: '#eef3f9', floorB: '#e1e9f3',
       wall: [0.58, 0.28, 0.8], crate: 0x8a6a45, tree: 'pine', containers: [0x5d6a86, 0x7d889e, 0x2e6fb5],
-      outside: 'ice', water: 0x9fd2f0, cliff: 0xc9dff0,
+      outside: 'ice', water: 0x9fd2f0, cliff: 0xc9dff0, bush: [0xf2f8ff, 0x9fc4e0],
     },
     half: [
       '##################',
@@ -186,7 +188,7 @@ export const MORE_MAPS: MapDef[] = [
     theme: {
       sky: 0xc6ecd0, ground: 0x4f9a3a, floorA: '#a9b894', floorB: '#9bab86',
       wall: [0.22, 0.2, 0.55], crate: 0x8b5a2b, tree: 'jungle', containers: [0x7c8a6a, 0x6b7a5a, 0x8f9a78],
-      outside: 'water', water: 0x2f9a8a, cliff: 0x6b5a3a,
+      outside: 'water', water: 0x2f9a8a, cliff: 0x6b5a3a, bush: [0x4fdc5a, 0x1f8a3a],
     },
     half: [
       '##################',
@@ -260,7 +262,7 @@ export const MORE_MAPS: MapDef[] = [
     theme: {
       sky: 0xf0dcc0, ground: 0x9a8060, floorA: '#b8a080', floorB: '#ab9373',
       wall: [0.07, 0.38, 0.45], crate: 0x7a5a3a, tree: 'tree', containers: [0x9c4a2a, 0x6b6f4a, 0x4a5a6a, 0x8a3a3a],
-      outside: 'canyon', cliff: 0x7a5a3a,
+      outside: 'canyon', cliff: 0x7a5a3a, bush: [0xa8b048, 0x6b6f2a],
     },
     half: [
       '##################',

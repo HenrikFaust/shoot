@@ -57,7 +57,7 @@ export interface MatchResult {
 }
 
 const BASE_SPEED = 7;
-const TEAM_SIZE = 5;
+const TEAM_SIZE = 3;
 const RESPAWN_TIME = 3;
 export const MONEY_PER_KILL = 10;
 const BOT_NAMES = [
@@ -250,6 +250,7 @@ export class Game {
     this.updateVisibility();
     this.updateProjectiles(dt);
     this.updatePickups();
+    this.map.updateBushes(this.time, dt, this.actors, this.player);
     this.updateGrenades(dt);
     this.fx.update(dt);
     this.vfx.update(dt);
@@ -1010,7 +1011,9 @@ export class Game {
     const zoom = this.camera.aspect < 1 ? 1.55 : 1;
     const c = this.camera;
     // tilted a bit more than straight down so walls and islands read as 3D
-    c.position.set(this.camTarget.x, 19 * zoom, this.camTarget.z + 12.5 * zoom);
+    // zoomed out so you see more of the arena around you
+    const far = this.input.isTouch ? 1.12 : 1;
+    c.position.set(this.camTarget.x, 25 * zoom * far, this.camTarget.z + 16 * zoom * far);
     c.lookAt(this.camTarget.x, 0, this.camTarget.z);
     if (this.shake > 0) {
       const s = this.shake * 0.35;

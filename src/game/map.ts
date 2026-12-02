@@ -29,6 +29,8 @@ export class GameMap {
   private cells: Uint8Array;
   private open: number[] = [];
   private crates = new Map<number, Crate>();
+  private bushes: { mesh: THREE.InstancedMesh; mat: THREE.MeshLambertMaterial; base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[]; center: THREE.Vector3; rustle: number }[] = [];
+  private bushTmp = new THREE.Object3D();
   private jumpTargets = new Map<number, THREE.Vector3>();
 
   constructor(readonly def: MapDef) {
@@ -69,6 +71,30 @@ export class GameMap {
 
   solidAt(wx: number, wz: number): boolean {
     return SOLID(this.cell(Math.floor(wx / TILE), Math.floor(wz / TILE)));
+  }
+
+  /** Wind sway, rustling when someone walks through, see-through around the player. */
+  updateBushes(t: number, dt: number, actors: { pos: THREE.Vector3; vel: THREE.Vector3; alive: boolean }[], player: { pos: THREE.Vector3; alive: boolean }): void {
+    const o = this.bushTmp;
+    for (const b of this.bushes) {
+      for (const a of actors) {
+        if (!a.alive) continue;
+        if (Math.hypot(a.pos.x - b.center.x, a.pos.z - b.center.z) < 1.3 && a.vel.lengthSq() > 4) b.rustle = 1;
+      }
+      b.rustle = Math.max(0, b.rustle - dt * 2.5);
+      const near = player.alive && Math.hypot(player.pos.x - b.center.x, player.pos.z - b.center.z) < 2.4;
+      b.mat.opacity += ((near ? 0.38 : 1) - b.mat.opacity) * Math.min(1, dt * 10);
+      b.mat.depthWrite = b.mat.opacity > 0.95;
+      b.base.forEach((p, k) => {
+        const sway = Math.sin(t * 1.8 + p.ph + b.center.x * 0.3) * 0.06 + Math.sin(t * 16 + p.ph) * 0.22 * b.rustle;
+        o.position.set(p.x, 0, p.z);
+        o.rotation.set(p.lz + sway, 0, -p.lx + sway * 0.6);
+        o.scale.set(1, p.h, 1);
+        o.updateMatrix();
+        b.mesh.setMatrixAt(k, o.matrix);
+      });
+      b.mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   bushAt(wx: number, wz: number): boolean {
@@ -325,15 +351,42 @@ export class GameMap {
     inst(new THREE.BoxGeometry(1.9, 1.6, 1.9), fallback, 3.0, () => col.set(0x3f9b3f));
     this.decorate(scene);
 
-    // bushes: walk-through hiding spots
+    // bushes: dense clumps of chunky grass blades, one mesh per tile so each can sway and fade
+    const [light, dark] = th.bush ?? [0x5fd35a, 0x2f9a3a];
+    const blade = new THREE.ConeGeometry(0.26, 1, 5, 1).translate(0, 0.5, 0);
+    const tmp = new THREE.Object3D();
+    const c1 = new THREE.Color(light), c2 = new THREE.Color(dark), mix = new THREE.Color();
     for (const i of byType[6]) {
-      const b = modelSized(i % 2 ? 'bush:large' : 'bush:detailed', 1.9) ?? new THREE.Mesh(
-        new THREE.BoxGeometry(TILE * 0.95, 1.5, TILE * 0.95), new THREE.MeshLambertMaterial({ color: 0x3fae49 }));
-      b.position.copy(this.center(i % this.w, (i / this.w) | 0));
-      if (!(b instanceof THREE.Group)) b.position.y = 0.75;
-      b.scale.multiply(new THREE.Vector3(1.25, 1, 1.25));
-      b.rotation.y = i * 0.9;
-      scene.add(b);
+      const n = 46;
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 1 });
+      const im = new THREE.InstancedMesh(blade, mat, n);
+      const base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[] = [];
+      const c = this.center(i % this.w, (i / this.w) | 0);
+      for (let k = 0; k < n; k++) {
+        // denser and taller in the middle, so the clump reads as one rounded bush
+        const r = Math.sqrt(Math.random()) * 1.05, a = Math.random() * Math.PI * 2;
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const h = 1.75 - r * 0.6 + Math.random() * 0.25;
+        base.push({ x, z, h, lx: x * 0.25, lz: z * 0.25, ph: Math.random() * 6 });
+        im.setColorAt(k, mix.copy(c2).lerp(c1, Math.min(1, h / 1.9 + Math.random() * 0.2)));
+      }
+      im.position.copy(c);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      scene.add(im);
+      // a darker round base hides where the blades meet the floor
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 0.12, 10), new THREE.MeshLambertMaterial({ color: dark }));
+      pad.position.set(c.x, 0.06, c.z);
+      scene.add(pad);
+      this.bushes.push({ mesh: im, mat, base, center: c, rustle: 0 });
+      for (let k = 0; k < n; k++) {
+        const b = base[k];
+        tmp.position.set(b.x, 0, b.z);
+        tmp.rotation.set(b.lz, 0, -b.lx);
+        tmp.scale.set(1, b.h, 1);
+        tmp.updateMatrix();
+        im.setMatrixAt(k, tmp.matrix);
+      }
     }
 
     // jump pads with an arrow towards their landing spot
@@ -488,7 +541,9 @@ function scatter(m: GameMap, scene: THREE.Scene, keys: string[], count: number, 
     const d = band[0] + Math.random() * (band[1] - band[0]);
     const x = side === 0 ? -d : side === 1 ? m.worldW + d : t * m.worldW;
     const z = side === 2 ? -d : side === 3 ? m.worldH + d : t * m.worldH;
-    const o = modelSized(keys[n % keys.length], minH + Math.random() * (maxH - minH));
+    // the camera looks from the south: keep that rim low so nothing hides the players
+    const h = minH + Math.random() * (maxH - minH);
+    const o = modelSized(keys[n % keys.length], side === 3 ? Math.min(h, 1.3) : h);
     if (!o) return;
     o.position.set(x, 0, z);
     o.rotation.y = Math.random() * Math.PI * 2;

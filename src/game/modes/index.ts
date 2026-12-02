@@ -15,7 +15,7 @@ export interface ModeInfo {
 }
 
 export const MODES: ModeInfo[] = [
-  { id: 'tdm', name: 'Team-Deathmatch', desc: '5 gegen 5 · erstes Team mit 20 Kills', icon: '⚔️', ready: true },
+  { id: 'tdm', name: 'Team-Deathmatch', desc: '3 gegen 3 · erstes Team mit 15 Kills', icon: '⚔️', ready: true },
   { id: 'flag', name: 'Flaggenangriff', desc: 'Klau die rote Flagge · 3 Eroberungen', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zonenkontrolle', desc: 'Halte die Zone in der Mitte · 100 Punkte', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Waffenleiter', desc: 'Alle 2 Kills eine neue Waffe', icon: '🔫', ready: true },
@@ -87,7 +87,7 @@ class TeamDeathmatch implements GameMode {
   readonly armorPairs = 1;
   readonly botWeapons = ['rifle', 'smg', 'shotgun', 'crossbow', 'minigun', 'sniper', 'pistol', 'rocket'];
   readonly name = 'Team-Deathmatch';
-  readonly limit = 20;
+  readonly limit = 15;
   readonly goalText = `Erstes Team mit ${this.limit} Kills`;
   readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
@@ -384,7 +384,7 @@ class LastBlock implements GameMode {
   readonly name = 'Letzter Block';
   readonly goalText = 'Keine Respawns · bleib in der Zone';
   readonly healthPairs = 2;
-  scores: [number, number] = [5, 5];
+  scores: [number, number] = [3, 3];
   timeLeft = 150;
   radius = 40;
   private elapsed = 0;
