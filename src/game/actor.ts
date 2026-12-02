@@ -369,20 +369,22 @@ export class HpBar {
   private lastT = 0;
 
   constructor(color: number) {
-    this.bgMat = new THREE.MeshBasicMaterial({ color: 0x14141c, transparent: true, opacity: 0.7, depthTest: false });
-    this.fillMat = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false });
-    this.trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false });
+    // bright, untoned colors so the strip pops against sand, grass and snow
+    const bright = color === TEAM_COLORS[0] ? 0x5cc2ff : color === TEAM_COLORS[1] ? 0xff5e5e : color;
+    this.bgMat = new THREE.MeshBasicMaterial({ color: 0x10131c, transparent: true, opacity: 0.55, depthTest: false, toneMapped: false });
+    this.fillMat = new THREE.MeshBasicMaterial({ color: bright, transparent: true, depthTest: false, toneMapped: false });
+    this.trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, toneMapped: false });
     const bg = new THREE.Mesh(barGeo, this.bgMat);
     this.trail = new THREE.Mesh(barGeo, this.trailMat);
     this.fill = new THREE.Mesh(barGeo, this.fillMat);
     // dark frame around the strip so a red bar still reads on a red character
-    bg.scale.set(1.05, 1.7, 1);
+    bg.scale.set(1.04, 1.5, 1);
     bg.renderOrder = 10;
     this.trail.renderOrder = 11;
     this.fill.renderOrder = 12;
     this.root.add(bg, this.trail, this.fill);
     // thin strip, a bit narrower than before
-    this.root.scale.set(0.8, 0.5, 1);
+    this.root.scale.set(0.85, 0.62, 1);
     this.root.visible = false;
   }
 
@@ -414,11 +416,11 @@ export class HpBar {
     const fade = Math.min(1, (this.showUntil - now) / 0.4);
     this.root.visible = fade > 0 && (a.team === 0 || a.visible[0]);
     if (!this.root.visible) return;
-    this.root.position.set(a.pos.x, 3.2, a.pos.z);
+    this.root.position.set(a.pos.x, 3.75, a.pos.z);
     this.root.quaternion.copy(cam.quaternion);
-    this.bgMat.opacity = 0.7 * fade;
+    this.bgMat.opacity = 0.55 * fade;
     this.fillMat.opacity = fade;
-    this.trailMat.opacity = 0.9 * fade;
+    this.trailMat.opacity = fade;
     HpBar.place(this.fill, f);
     HpBar.place(this.trail, this.trailF);
   }
