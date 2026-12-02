@@ -350,35 +350,83 @@ export class CharacterModel {
 
 const FLASH_TIME = 0.22;
 
+/**
+ * Minimal health bar: a thin strip that only shows up for a few seconds after
+ * someone's HP changes, with a white trail that drains to show the hit, then fades.
+ * Your own HP lives in the HUD corner, so the player gets none.
+ */
 export class HpBar {
   readonly root = new THREE.Group();
   private fill: THREE.Mesh;
+  private trail: THREE.Mesh;
   private bgMat: THREE.MeshBasicMaterial;
   private fillMat: THREE.MeshBasicMaterial;
+  private trailMat: THREE.MeshBasicMaterial;
+  private lastHp = -1;
+  private trailF = 1;
+  private trailHoldUntil = 0;
+  private showUntil = -1;
+  private lastT = 0;
 
   constructor(color: number) {
-    this.bgMat = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.55, depthTest: false });
-    this.fillMat = new THREE.MeshBasicMaterial({ color, depthTest: false });
+    this.bgMat = new THREE.MeshBasicMaterial({ color: 0x14141c, transparent: true, opacity: 0.7, depthTest: false });
+    this.fillMat = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false });
+    this.trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false });
     const bg = new THREE.Mesh(barGeo, this.bgMat);
+    this.trail = new THREE.Mesh(barGeo, this.trailMat);
     this.fill = new THREE.Mesh(barGeo, this.fillMat);
+    // dark frame around the strip so a red bar still reads on a red character
+    bg.scale.set(1.05, 1.7, 1);
     bg.renderOrder = 10;
-    this.fill.renderOrder = 11;
-    this.root.add(bg, this.fill);
+    this.trail.renderOrder = 11;
+    this.fill.renderOrder = 12;
+    this.root.add(bg, this.trail, this.fill);
+    // thin strip, a bit narrower than before
+    this.root.scale.set(0.8, 0.5, 1);
+    this.root.visible = false;
   }
 
-  update(a: Actor, cam: THREE.Camera): void {
-    this.root.visible = a.alive && !a.isPlayer && (a.team === 0 || a.visible[0]);
+  private static place(m: THREE.Mesh, f: number): void {
+    m.scale.x = Math.max(0.001, f);
+    m.position.x = -(1 - f) * 0.65;
+  }
+
+  update(a: Actor, cam: THREE.Camera, now: number): void {
+    const dt = Math.min(0.1, Math.max(0, now - this.lastT));
+    this.lastT = now;
+    const f = Math.max(0, Math.min(1, a.hp / a.maxHp));
+    if (!a.alive || a.isPlayer) {
+      this.root.visible = false;
+      this.lastHp = -1;
+      this.showUntil = -1;
+      this.trailF = f;
+      return;
+    }
+    if (this.lastHp >= 0 && a.hp !== this.lastHp) {
+      this.showUntil = now + 3;
+      if (a.hp < this.lastHp) this.trailHoldUntil = now + 0.35;
+    }
+    this.lastHp = a.hp;
+    // the white trail waits a moment, then drains down to the real value
+    if (this.trailF < f) this.trailF = f;
+    else if (now > this.trailHoldUntil) this.trailF = Math.max(f, this.trailF - dt * 1.4);
+
+    const fade = Math.min(1, (this.showUntil - now) / 0.4);
+    this.root.visible = fade > 0 && (a.team === 0 || a.visible[0]);
     if (!this.root.visible) return;
-    this.root.position.set(a.pos.x, 3.3, a.pos.z);
+    this.root.position.set(a.pos.x, 3.2, a.pos.z);
     this.root.quaternion.copy(cam.quaternion);
-    const f = Math.max(0.001, a.hp / a.maxHp);
-    this.fill.scale.x = f;
-    this.fill.position.x = -(1 - f) * 0.65;
+    this.bgMat.opacity = 0.7 * fade;
+    this.fillMat.opacity = fade;
+    this.trailMat.opacity = 0.9 * fade;
+    HpBar.place(this.fill, f);
+    HpBar.place(this.trail, this.trailF);
   }
 
   dispose(): void {
     this.bgMat.dispose();
     this.fillMat.dispose();
+    this.trailMat.dispose();
   }
 }
 

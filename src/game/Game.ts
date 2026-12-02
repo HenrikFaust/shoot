@@ -318,7 +318,7 @@ export class Game {
     }
     this.minimap?.draw();
     this.updateCamera(dtReal);
-    for (const a of this.actors) a.hpBar.update(a, this.camera);
+    for (const a of this.actors) a.hpBar.update(a, this.camera, this.time);
     this.hud.update(dtReal, this.camera);
     if (this.renderFn) this.renderFn(this.scene, this.camera, dtReal);
     else this.renderer.render(this.scene, this.camera);
