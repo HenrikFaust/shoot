@@ -1,0 +1,565 @@
+import * as THREE from 'three';
+import { toon } from '../game/toon';
+import { modelSized } from '../game/assets';
+
+/**
+ * Animated scenery behind the lobby squad, one per map, so the menu already
+ * shows where you are about to play: dusty desert, harbour with a crane,
+ * old town, snowfall, jungle temple with a waterfall, space with Earth,
+ * junkyard and a cheering stadium.
+ */
+export interface Backdrop {
+  id: string;
+  group: THREE.Group;
+  sky: number;
+  /** two colours of the studded floor */
+  floor: [string, string];
+  fog: [number, number];
+  clouds: boolean;
+  update(dt: number, t: number): void;
+  dispose(): void;
+}
+
+const unit = new THREE.BoxGeometry(1, 1, 1);
+const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+
+type Range = { x: [number, number]; y: [number, number]; z: [number, number] };
+type ParticleKind = 'dust' | 'snow' | 'leaves' | 'confetti' | 'stars' | 'fireflies' | 'embers';
+
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+/** Small instanced boxes that drift, fall, twinkle or float, wrapping around inside a box. */
+class Particles {
+  readonly mesh: THREE.InstancedMesh;
+  private p: Float32Array;
+  private v: Float32Array;
+  private ph: Float32Array;
+  private o = new THREE.Object3D();
+
+  constructor(private kind: ParticleKind, private n: number, colors: number[], private size: number, private r: Range) {
+    const glow = kind === 'stars' || kind === 'fireflies' || kind === 'embers';
+    const mat = new THREE.MeshBasicMaterial({ toneMapped: !glow, transparent: kind === 'dust', opacity: kind === 'dust' ? 0.6 : 1 });
+    this.mesh = new THREE.InstancedMesh(unit, mat, n);
+    this.mesh.frustumCulled = false;
+    this.p = new Float32Array(n * 3);
+    this.v = new Float32Array(n * 3);
+    this.ph = new Float32Array(n);
+    const c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      this.p[i * 3] = rnd(...r.x);
+      this.p[i * 3 + 1] = rnd(...r.y);
+      this.p[i * 3 + 2] = rnd(...r.z);
+      this.ph[i] = Math.random() * 100;
+      const [vx, vy] =
+        kind === 'dust' ? [rnd(2.5, 5), rnd(-0.2, 0.3)]
+          : kind === 'snow' ? [rnd(-0.3, 0.3), -rnd(1.1, 2)]
+            : kind === 'leaves' ? [rnd(0.4, 1.2), -rnd(0.6, 1.1)]
+              : kind === 'confetti' ? [rnd(-0.5, 0.5), -rnd(1.4, 2.4)]
+                : kind === 'embers' ? [rnd(-0.2, 0.4), rnd(0.8, 1.8)]
+                  : [0, 0];
+      this.v[i * 3] = vx;
+      this.v[i * 3 + 1] = vy;
+      c.setHex(colors[i % colors.length]);
+      if (glow) c.multiplyScalar(kind === 'stars' ? 1.4 : 2.2);
+      this.mesh.setColorAt(i, c);
+    }
+    this.update(0, 0);
+  }
+
+  update(dt: number, t: number): void {
+    const { p, v, ph, r, o } = this;
+    for (let i = 0; i < this.n; i++) {
+      const k = i * 3;
+      let s = this.size;
+      if (this.kind === 'stars') {
+        s *= 0.6 + 0.4 * Math.sin(t * 2 + ph[i]);
+        o.position.set(p[k], p[k + 1], p[k + 2]);
+        o.rotation.set(0, 0, 0);
+      } else if (this.kind === 'fireflies') {
+        s *= 0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6 + ph[i]));
+        o.position.set(p[k] + Math.sin(t * 0.5 + ph[i]) * 1.2, p[k + 1] + Math.sin(t * 0.8 + ph[i] * 2) * 0.6, p[k + 2] + Math.cos(t * 0.4 + ph[i]) * 1.2);
+        o.rotation.set(0, 0, 0);
+      } else {
+        p[k] += (v[k] + (this.kind === 'snow' || this.kind === 'leaves' ? Math.sin(t + ph[i]) * 0.5 : 0)) * dt;
+        p[k + 1] += v[k + 1] * dt;
+        if (p[k] > r.x[1]) p[k] = r.x[0];
+        if (p[k] < r.x[0]) p[k] = r.x[1];
+        if (p[k + 1] < r.y[0]) p[k + 1] = r.y[1];
+        if (p[k + 1] > r.y[1]) p[k + 1] = r.y[0];
+        o.position.set(p[k], p[k + 1], p[k + 2]);
+        const spin = this.kind === 'leaves' || this.kind === 'confetti' ? t * 3 + ph[i] : 0;
+        o.rotation.set(spin, spin * 0.7, 0);
+        if (this.kind === 'embers') s *= 1 - (p[k + 1] - r.y[0]) / (r.y[1] - r.y[0]);
+        if (this.kind === 'leaves' || this.kind === 'confetti') o.scale.set(s, s * 0.15, s * 0.7);
+      }
+      if (this.kind !== 'leaves' && this.kind !== 'confetti') o.scale.setScalar(Math.max(0.001, s));
+      o.updateMatrix();
+      this.mesh.setMatrixAt(i, o.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Helper that collects meshes, materials and per-frame animations for one backdrop. */
+class Kit {
+  readonly g = new THREE.Group();
+  readonly anims: ((dt: number, t: number) => void)[] = [];
+  private mats = new Map<string, THREE.Material>();
+
+  mat(color: number, basic = false): THREE.Material {
+    const key = `${color}-${basic}`;
+    let m = this.mats.get(key);
+    if (!m) {
+      m = basic ? new THREE.MeshBasicMaterial({ color, toneMapped: false }) : toon({ color });
+      this.mats.set(key, m);
+    }
+    return m;
+  }
+
+  box(color: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = this.g, basic = false): THREE.Mesh {
+    const m = new THREE.Mesh(unit, this.mat(color, basic));
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    m.castShadow = !basic;
+    parent.add(m);
+    return m;
+  }
+
+  cyl(color: number, r: number, h: number, x: number, y: number, z: number, parent: THREE.Object3D = this.g): THREE.Mesh {
+    const m = new THREE.Mesh(cyl, this.mat(color));
+    m.scale.set(r * 2, h, r * 2);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  model(key: string, h: number, x: number, z: number, rot = 0): THREE.Object3D | null {
+    const m = modelSized(key, h);
+    if (m) {
+      m.position.set(x, 0, z);
+      m.rotation.y = rot;
+      this.g.add(m);
+    }
+    return m;
+  }
+
+  particles(kind: ParticleKind, n: number, colors: number[], size: number, r: Range): void {
+    const p = new Particles(kind, n, colors, size, r);
+    this.g.add(p.mesh);
+    this.anims.push((dt, t) => p.update(dt, t));
+  }
+
+  /** House-like block with a darker trim, door and a grid of windows facing the camera. */
+  house(color: number, trim: number, win: number, w: number, h: number, d: number, x: number, z: number, roof?: number): void {
+    this.box(color, w, h, d, x, h / 2, z);
+    this.box(trim, w + 0.3, 0.35, d + 0.3, x, h + 0.15, z);
+    if (roof !== undefined) {
+      const r = this.box(roof, w * 0.75, w * 0.75, d + 0.2, x, h + 0.3, z);
+      r.rotation.z = Math.PI / 4;
+      r.scale.y = w * 0.75;
+      r.position.y = h + 0.2;
+    }
+    this.box(trim, 1, 1.8, 0.12, x, 0.9, z + d / 2 + 0.02);
+    const cols = Math.max(1, Math.floor(w / 1.8)), rows = Math.max(1, Math.floor((h - 1.6) / 1.6));
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const wx = x - w / 2 + (c + 0.5) * (w / cols);
+        if (r === 0 && Math.abs(wx - x) < 0.8) continue;
+        this.box(win, 0.7, 0.8, 0.1, wx, 1.6 + r * 1.6 + 0.4, z + d / 2 + 0.03);
+      }
+    }
+  }
+
+  build(id: string, sky: number, floor: [string, string], fog: [number, number], clouds = true): Backdrop {
+    const { g, anims, mats } = this;
+    return {
+      id, group: g, sky, floor, fog, clouds,
+      update: (dt, t) => { for (const a of anims) a(dt, t); },
+      dispose: () => {
+        for (const m of mats.values()) m.dispose();
+        g.traverse((o) => {
+          if (o instanceof THREE.InstancedMesh) {
+            o.dispose();
+            (o.material as THREE.Material).dispose();
+          }
+        });
+      },
+    };
+  }
+}
+
+const WIDE: Range = { x: [-26, 26], y: [0, 16], z: [-30, 2] };
+
+function stripesTexture(a: string, b: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = a;
+  g.fillRect(0, 0, 16, 64);
+  g.fillStyle = b;
+  for (let y = 0; y < 64; y += 16) g.fillRect(0, y, 16, 6);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function earthTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#2f7fe0';
+  g.fillRect(0, 0, 256, 128);
+  const blob = (color: string, n: number, r: number) => {
+    g.fillStyle = color;
+    for (let i = 0; i < n; i++) {
+      const x = Math.random() * 256, y = 20 + Math.random() * 88;
+      for (let k = 0; k < 5; k++) {
+        g.beginPath();
+        g.arc(x + rnd(-r, r), y + rnd(-r / 2, r / 2), rnd(r * 0.4, r), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  };
+  blob('#4fbf5a', 7, 14);
+  blob('#e8d08a', 3, 8);
+  blob('rgba(255,255,255,0.85)', 10, 9);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// ------------------------------------------------------------------ the eight maps
+
+function dune(): Backdrop {
+  const k = new Kit();
+  k.house(0xe8c38a, 0xc99a5b, 0x6b4a2a, 7, 4.5, 5, -15, -13);
+  k.house(0xf0d29c, 0xc99a5b, 0x6b4a2a, 5, 6.5, 5, -9, -18);
+  k.house(0xe2b97a, 0xb5864a, 0x6b4a2a, 8, 4, 5, 13, -14);
+  k.house(0xf3dcab, 0xc99a5b, 0x5b3a1e, 6, 8, 6, 4, -24);
+  // dome on the tall one
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), k.mat(0x4fb3c9));
+  dome.position.set(4, 8.3, -24);
+  k.g.add(dome);
+  for (const [x, z, h] of [[-11, -7, 6.5], [9.5, -8, 7], [-19, -4, 5.5], [17, -6, 6], [0, -15, 6.5]] as const) k.model('tree:palm', h, x, z, x);
+  for (const [x, z] of [[7, -4], [-8, -11]] as const) k.model('cactus', 2.2, x, z);
+  // dunes on the horizon
+  for (const [x, s] of [[-24, 14], [0, 18], [24, 13]] as const) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), k.mat(0xebc27a));
+    d.scale.set(s, s * 0.32, 8);
+    d.position.set(x, -1, -36);
+    k.g.add(d);
+  }
+  const sun = k.box(0xfff0b0, 5, 5, 0.2, 16, 15, -40, k.g, true);
+  k.anims.push((_, t) => (sun.rotation.z = t * 0.1));
+  // a tumbleweed rolling past
+  const weed = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 0), k.mat(0xb08a4a));
+  k.g.add(weed);
+  k.anims.push((_, t) => {
+    const u = (t * 0.18) % 1;
+    weed.position.set(-24 + u * 48, 0.6 + Math.abs(Math.sin(t * 4)) * 0.6, -6);
+    weed.rotation.z = -t * 5;
+  });
+  k.particles('dust', 140, [0xf5deb0, 0xe9c891, 0xfff1d0], 0.12, WIDE);
+  return k.build('sandsturm', 0xffdcae, ['#e6b96a', '#d8a956'], [34, 95]);
+}
+
+function cargo(): Backdrop {
+  const k = new Kit();
+  const cols = [0xff5a4e, 0x3d8bff, 0xffa53b, 0x3fcf6e, 0xffd23f, 0xa66cff];
+  let ci = 0;
+  for (const [x, z, n, rot] of [[-14, -12, 3, 0], [-14, -15, 2, 0], [13, -11, 2, Math.PI / 2], [17, -15, 3, Math.PI / 2], [-6, -20, 2, 0]] as const) {
+    for (let i = 0; i < n; i++) {
+      const c = k.box(cols[ci++ % cols.length], 6, 2.6, 2.4, x, 1.3 + i * 2.6, z);
+      c.rotation.y = rot;
+      // door bars on the end facing the camera
+      if (rot === 0) for (let r = -1; r <= 1; r += 2) k.box(0x22252c, 0.1, 2.2, 0.06, x + r * 0.6, 1.3 + i * 2.6, z + 1.23);
+    }
+  }
+  // gantry crane whose arm swings slowly
+  const crane = new THREE.Group();
+  crane.position.set(6, 0, -18);
+  k.g.add(crane);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) k.box(0xffc21a, 0.4, 14, 0.4, x, 7, z, crane);
+  const arm = new THREE.Group();
+  arm.position.y = 14;
+  crane.add(arm);
+  k.box(0xffc21a, 16, 0.8, 1, 4, 0, 0, arm);
+  k.box(0x3a3f4a, 2, 1.5, 1.5, -3.5, 0.6, 0, arm);
+  const hook = k.box(0x3a3f4a, 0.1, 6, 0.1, 9, -3, 0, arm);
+  const box = k.box(0xff5a4e, 3, 1.4, 1.4, 9, -6.6, 0, arm);
+  k.anims.push((_, t) => {
+    arm.rotation.y = Math.sin(t * 0.25) * 0.9;
+    const s = Math.sin(t * 0.5);
+    hook.scale.y = 5 + s;
+    hook.position.y = -(5 + s) / 2;
+    box.position.y = -(5 + s) - 0.7;
+  });
+  // sea with rolling wave strips and a boat
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(200, 60), k.mat(0x2f8fd8));
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(0, 0.02, -58);
+  k.g.add(sea);
+  k.box(0xd0d6e0, 120, 0.6, 2, 0, 0.3, -28.5);
+  const waves: THREE.Mesh[] = [];
+  for (let i = 0; i < 14; i++) waves.push(k.box(0xbfe9ff, rnd(2, 5), 0.05, 0.3, rnd(-40, 40), 0.08, rnd(-34, -50), k.g, true));
+  const boat = new THREE.Group();
+  k.box(0xe14b3b, 8, 1.4, 2.6, 0, 0.7, 0, boat);
+  k.box(0xffffff, 3, 1.6, 2, -1.5, 2.2, 0, boat);
+  k.box(0x3a3f4a, 0.5, 1.4, 0.5, -1, 3.6, 0, boat);
+  boat.position.set(0, 0, -44);
+  k.g.add(boat);
+  k.anims.push((dt, t) => {
+    for (const w of waves) {
+      w.position.x += dt * 1.5;
+      if (w.position.x > 40) w.position.x = -40;
+    }
+    boat.position.x = -50 + ((t * 2.2) % 100);
+    boat.rotation.z = Math.sin(t * 1.4) * 0.04;
+    boat.position.y = Math.sin(t * 1.2) * 0.15;
+  });
+  // gulls circling
+  for (let i = 0; i < 4; i++) {
+    const gull = new THREE.Group();
+    const wl = k.box(0xffffff, 0.9, 0.08, 0.3, -0.4, 0, 0, gull);
+    const wr = k.box(0xffffff, 0.9, 0.08, 0.3, 0.4, 0, 0, gull);
+    k.g.add(gull);
+    const r = rnd(6, 12), h = rnd(10, 15), sp = rnd(0.25, 0.45), off = i * 1.6;
+    k.anims.push((_, t) => {
+      const a = t * sp + off;
+      gull.position.set(Math.cos(a) * r, h + Math.sin(t * 2 + i) * 0.4, -18 + Math.sin(a) * r * 0.5);
+      gull.rotation.y = -a;
+      wl.rotation.z = Math.sin(t * 8 + i) * 0.5;
+      wr.rotation.z = -Math.sin(t * 8 + i) * 0.5;
+    });
+  }
+  return k.build('hafen', 0xbfe3ff, ['#a9b2bd', '#9aa4b0'], [36, 100]);
+}
+
+function palermo(): Backdrop {
+  const k = new Kit();
+  k.house(0xe39a6a, 0xa8573a, 0x2f6b4a, 6, 7, 5, -15, -13, 0xb84a2a);
+  k.house(0xf2c58a, 0xb07a4a, 0x2f6b4a, 5, 9, 5, -9, -19, 0xb84a2a);
+  k.house(0xd97a5a, 0x9a4a32, 0x2f6b4a, 7, 6, 5, 13, -14, 0xa8402a);
+  k.house(0xf0d6a8, 0xb5864a, 0x2f6b4a, 6, 8, 5, 6, -22, 0xb84a2a);
+  // church tower with a bell
+  k.box(0xe8dcc4, 3, 13, 3, -1, 6.5, -27);
+  const bell = k.box(0xd9a838, 0.9, 0.9, 0.9, -1, 11.6, -25.4);
+  k.anims.push((_, t) => (bell.rotation.z = Math.sin(t * 2) * 0.4));
+  // laundry line that sways between two houses
+  const cloth = [0xff5a4e, 0xffffff, 0x3d8bff, 0xffd23f, 0x3fcf6e];
+  const line: THREE.Mesh[] = [];
+  for (let i = 0; i < 5; i++) line.push(k.box(cloth[i], 0.8, 1, 0.05, -12.5 + i * 0.9, 5.6, -10.4));
+  k.box(0x333333, 5, 0.04, 0.04, -10.5, 6.1, -10.4);
+  k.anims.push((_, t) => line.forEach((c, i) => (c.rotation.x = Math.sin(t * 2.2 + i) * 0.35)));
+  for (const [x, z] of [[-6, -9], [9, -8], [-19, -6], [18, -7]] as const) {
+    k.box(0x2a2f3a, 0.2, 4, 0.2, x, 2, z);
+    k.box(0xffe9a0, 0.6, 0.6, 0.6, x, 4.2, z, k.g, true);
+  }
+  for (const [x, z] of [[-3, -14], [11, -5]] as const) k.model('tree:default', 5, x, z, x);
+  k.particles('leaves', 50, [0xe0a040, 0x8ac04a, 0xd06a30], 0.35, WIDE);
+  return k.build('altstadt', 0xbfe0ff, ['#c4a684', '#b39470'], [34, 95]);
+}
+
+function frost(): Backdrop {
+  const k = new Kit();
+  const trees = ['tree:pine', 'tree:pineTall', 'tree:pineRound'];
+  ([[-12, -9, 6], [-17, -14, 7], [-6, -18, 8], [11, -10, 6.5], [16, -15, 7.5], [5, -20, 7], [-20, -5, 5], [20, -5, 5.5], [0, -26, 9]] as const)
+    .forEach(([x, z, h], i) => k.model(trees[i % 3], h, x, z, i));
+  // bunker with a snowy roof and a blinking light
+  k.box(0x7d889e, 7, 3, 5, -12, 1.5, -18);
+  k.box(0xf4f8ff, 7.4, 0.5, 5.4, -12, 3.2, -18);
+  k.box(0x2a2f3a, 3, 0.5, 0.1, -12, 2, -15.45);
+  const lamp = k.box(0xff4d4d, 0.4, 0.4, 0.4, -9, 3.7, -16, k.g, true);
+  k.anims.push((_, t) => (lamp.visible = Math.sin(t * 4) > 0));
+  // icy hills
+  for (const [x, s] of [[-26, 12], [-4, 16], [22, 14]] as const) {
+    const h = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), k.mat(0xe6f2ff));
+    h.scale.set(s, s * 0.55, 8);
+    h.position.set(x, -1, -36);
+    k.g.add(h);
+  }
+  // snowman
+  k.cyl(0xffffff, 0.8, 1.4, 8, 0.7, -6);
+  k.cyl(0xffffff, 0.55, 1, 8, 1.9, -6);
+  k.box(0xff8a1f, 0.12, 0.12, 0.6, 8, 2, -5.5);
+  k.particles('snow', 320, [0xffffff, 0xeaf4ff], 0.12, WIDE);
+  return k.build('frost', 0xd3e9ff, ['#e2ecf8', '#cfddf0'], [28, 85]);
+}
+
+function temple(): Backdrop {
+  const k = new Kit();
+  // stepped pyramid with a glowing top
+  for (let i = 0; i < 5; i++) k.box(i % 2 ? 0x9bab86 : 0xa9b894, 14 - i * 2.6, 2, 10 - i * 1.6, 0, 1 + i * 2, -26);
+  k.box(0x8a9a76, 2.4, 10, 1, 0, 5, -20.6);
+  const gem = k.box(0x5fffb0, 1.2, 1.2, 1.2, 0, 11.5, -26, k.g, true);
+  k.anims.push((_, t) => {
+    gem.rotation.set(t, t * 0.7, 0);
+    gem.position.y = 11.5 + Math.sin(t * 1.5) * 0.3;
+  });
+  // cliff with a waterfall and a pond
+  k.box(0x6b5a3a, 8, 12, 6, -18, 6, -20);
+  k.box(0x4f9a3a, 8.4, 0.6, 6.4, -18, 12.2, -20);
+  const tex = stripesTexture('#7fd8ff', '#e8fbff');
+  tex.repeat.set(1, 3);
+  const fall = new THREE.Mesh(new THREE.PlaneGeometry(3, 12), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  fall.position.set(-16, 6, -16.9);
+  k.g.add(fall);
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(4, 24), k.mat(0x3fb8c8));
+  pond.rotation.x = -Math.PI / 2;
+  pond.position.set(-15, 0.03, -14);
+  k.g.add(pond);
+  k.anims.push((dt) => {
+    tex.offset.y += dt * 1.2;
+  });
+  const trees = ['tree:tallDark', 'tree:fat', 'tree:detailed', 'tree:palmBend'];
+  ([[-11, -9, 6], [12, -10, 7], [17, -15, 8], [-22, -8, 6], [8, -18, 6], [20, -5, 5]] as const).forEach(([x, z, h], i) => k.model(trees[i % 4], h, x, z, i));
+  for (const [x, z] of [[-7, -6], [6.5, -5], [14, -4]] as const) k.model('bush:large', 1.6, x, z);
+  // broken columns
+  for (const [x, h] of [[-6, 3], [5.5, 2]] as const) k.box(0xb8c2a0, 0.9, h, 0.9, x, h / 2, -12);
+  k.particles('fireflies', 40, [0xd8ff6a, 0xfff07a], 0.12, { x: [-18, 18], y: [0.5, 6], z: [-18, 0] });
+  k.particles('leaves', 30, [0x3fae49, 0x6cc24a], 0.35, WIDE);
+  return k.build('tempel', 0xbfe8cc, ['#6faa4a', '#609a3e'], [32, 90]);
+}
+
+function orbit(): Backdrop {
+  const k = new Kit();
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(14, 40, 24), new THREE.MeshBasicMaterial({ map: earthTexture() }));
+  earth.position.set(-14, 4, -62);
+  k.g.add(earth);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(2.4, 20, 12), k.mat(0xcfd5e2));
+  k.g.add(moon);
+  k.anims.push((_, t) => {
+    earth.rotation.y = t * 0.05;
+    moon.position.set(16 + Math.cos(t * 0.1) * 4, 18 + Math.sin(t * 0.1) * 2, -50);
+  });
+  // station modules and an antenna dish
+  k.cyl(0xe1e6ee, 1.6, 9, -13, 1.6, -14).rotation.z = Math.PI / 2;
+  k.cyl(0xe1e6ee, 1.6, 6, 13, 1.6, -14).rotation.x = Math.PI / 2;
+  k.box(0x3d8bff, 5, 0.1, 3, -13, 4.2, -14).rotation.z = 0.2;
+  const dish = new THREE.Group();
+  dish.position.set(7, 0, -20);
+  k.g.add(dish);
+  k.box(0x8a95a5, 0.5, 5, 0.5, 0, 2.5, 0, dish);
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 0.4, 0.8, 18), k.mat(0xe1e6ee));
+  plate.position.y = 5.4;
+  plate.rotation.x = -0.8;
+  dish.add(plate);
+  k.anims.push((_, t) => (dish.rotation.y = Math.sin(t * 0.3) * 0.8));
+  // satellite floating by
+  const sat = new THREE.Group();
+  k.box(0xd9a838, 1.2, 1.2, 1.2, 0, 0, 0, sat);
+  k.box(0x3d6be0, 3, 0.08, 1.2, -2.1, 0, 0, sat);
+  k.box(0x3d6be0, 3, 0.08, 1.2, 2.1, 0, 0, sat);
+  k.g.add(sat);
+  k.anims.push((_, t) => {
+    sat.position.set(-30 + ((t * 1.4) % 60), 14 + Math.sin(t * 0.6), -26);
+    sat.rotation.set(t * 0.3, t * 0.2, 0.2);
+  });
+  // blinking edge lights
+  for (let i = 0; i < 8; i++) {
+    const l = k.box(i % 2 ? 0x4fd2ff : 0xff8a1f, 0.3, 0.3, 0.3, -21 + i * 6, 0.2, -10, k.g, true);
+    k.anims.push((_, t) => (l.visible = Math.sin(t * 3 + i) > -0.2));
+  }
+  k.particles('stars', 260, [0xffffff, 0xbfd8ff, 0xfff0c0], 0.18, { x: [-70, 70], y: [2, 45], z: [-75, -32] });
+  return k.build('orbit', 0x0b1026, ['#98a4b8', '#8894aa'], [60, 140], false);
+}
+
+function scrapyard(): Backdrop {
+  const k = new Kit();
+  const rust = [0x9c4a2a, 0x6b6f4a, 0x4a5a6a, 0x8a3a3a, 0x7a5a3a];
+  // junk piles of tilted boxes
+  for (const [cx, cz, n] of [[-14, -14, 10], [14, -15, 9], [0, -26, 12]] as const) {
+    for (let i = 0; i < n; i++) {
+      const b = k.box(rust[i % rust.length], rnd(1.5, 3.5), rnd(0.8, 2), rnd(1.5, 3), cx + rnd(-4, 4), rnd(0.4, 3.5) * (1 - i / n) + 0.5, cz + rnd(-3, 3));
+      b.rotation.set(rnd(-0.4, 0.4), rnd(0, 3), rnd(-0.4, 0.4));
+    }
+  }
+  // old car
+  const car = new THREE.Group();
+  car.position.set(-9, 0, -8);
+  car.rotation.y = 0.5;
+  k.g.add(car);
+  k.box(0x4a7aa8, 4, 1, 2, 0, 0.9, 0, car);
+  k.box(0x3a6a98, 2.2, 0.9, 1.8, -0.3, 1.8, 0, car);
+  for (const [x, z] of [[-1.3, 1], [1.3, 1], [-1.3, -1], [1.3, -1]] as const) k.cyl(0x22252c, 0.45, 0.4, x, 0.45, z, car).rotation.x = Math.PI / 2;
+  // tyre stack and barrels
+  for (let i = 0; i < 4; i++) k.cyl(0x22252c, 0.7, 0.4, 9, 0.2 + i * 0.42, -7);
+  for (const [x, z, c] of [[11, -5, 0xd94a2a], [12, -6.4, 0x3d8bff], [-12, -5, 0xd9a838]] as const) k.cyl(c, 0.55, 1.4, x, 0.7, z);
+  // crane with a swinging magnet
+  k.box(0xd9a838, 1, 12, 1, 7, 6, -20);
+  const boom = new THREE.Group();
+  boom.position.set(7, 12, -20);
+  k.g.add(boom);
+  k.box(0xd9a838, 10, 0.8, 0.8, -4, 0, 0, boom);
+  const pend = new THREE.Group();
+  pend.position.set(-8.5, 0, 0);
+  boom.add(pend);
+  k.box(0x333333, 0.08, 5, 0.08, 0, -2.5, 0, pend);
+  k.cyl(0x4a4f5a, 1.1, 0.5, 0, -5.2, 0, pend);
+  k.anims.push((_, t) => {
+    boom.rotation.y = Math.sin(t * 0.2) * 0.6;
+    pend.rotation.z = Math.sin(t * 1.3) * 0.25;
+  });
+  k.particles('embers', 40, [0xffa040, 0xffd060], 0.12, { x: [-16, -12], y: [1, 7], z: [-15, -12] });
+  k.particles('dust', 80, [0xc8a880, 0xb89870], 0.1, WIDE);
+  return k.build('schrott', 0xf2dcbc, ['#a08660', '#917650'], [32, 90]);
+}
+
+function arena(): Backdrop {
+  const k = new Kit();
+  // pitch lines
+  for (const z of [-4, -12]) k.box(0xffffff, 40, 0.03, 0.25, 0, 0.02, z, k.g, true);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.5, 40), k.mat(0xffffff, true));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.03, -8);
+  k.g.add(ring);
+  // stands: three steps of seats behind and a cheering crowd
+  const seat = [0x3d8bff, 0xffd23f, 0xff5a4e];
+  for (let s = 0; s < 4; s++) k.box(0xd0d6e0, 60, 1.4, 2.4, 0, 0.7 + s * 1.4, -20 - s * 2.4);
+  const n = 220;
+  const crowd = new THREE.InstancedMesh(unit, new THREE.MeshToonMaterial(), n);
+  const base: [number, number, number, number][] = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const s = i % 4;
+    base.push([rnd(-28, 28), 1.4 + s * 1.4 + 0.5, -20 - s * 2.4, Math.random() * 10]);
+    c.setHex([seat[i % 3], 0xffffff, 0xf2c48d, 0x3fcf6e, 0xa66cff][i % 5]);
+    crowd.setColorAt(i, c);
+  }
+  k.g.add(crowd);
+  const o = new THREE.Object3D();
+  k.anims.push((_, t) => {
+    for (let i = 0; i < n; i++) {
+      const [x, y, z, ph] = base[i];
+      o.position.set(x, y + Math.max(0, Math.sin(t * 6 + ph)) * 0.35, z);
+      o.scale.set(0.55, 0.9, 0.55);
+      o.updateMatrix();
+      crowd.setMatrixAt(i, o.matrix);
+    }
+    crowd.instanceMatrix.needsUpdate = true;
+  });
+  // floodlight towers
+  for (const x of [-24, 24]) {
+    k.box(0x8a95a5, 0.8, 18, 0.8, x, 9, -24);
+    k.box(0x3a3f4a, 5, 2.6, 0.6, x, 18, -23.6);
+    for (let i = 0; i < 6; i++) k.box(0xfffbe0, 0.8, 0.8, 0.2, x - 1.8 + (i % 3) * 1.8, 17.4 + Math.floor(i / 3) * 1.2, -23.2, k.g, true);
+  }
+  // goal
+  k.box(0xffffff, 0.25, 2.4, 0.25, -14, 1.2, -9);
+  k.box(0xffffff, 0.25, 2.4, 0.25, -14, 1.2, -5);
+  k.box(0xffffff, 0.25, 0.25, 4.25, -14, 2.4, -7);
+  k.particles('confetti', 140, [0xff5a4e, 0x3d8bff, 0xffd23f, 0x3fcf6e, 0xffffff, 0xa66cff], 0.4, { x: [-22, 22], y: [0, 16], z: [-22, 0] });
+  return k.build('arena', 0xbfe3ff, ['#6cc24a', '#62b84a'], [38, 105]);
+}
+
+const BUILDERS: Record<string, () => Backdrop> = {
+  sandsturm: dune, hafen: cargo, altstadt: palermo, frost, tempel: temple, orbit, schrott: scrapyard, arena,
+};
+
+export function buildBackdrop(mapId: string): Backdrop {
+  return (BUILDERS[mapId] ?? dune)();
+}

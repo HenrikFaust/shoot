@@ -25,7 +25,7 @@ export class PostFX {
     const hue = new HueSaturationEffect({ saturation: 0.12 });
     const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.38 });
     this.effectPass = new EffectPass(this.cam, new SMAAEffect(), bloom, hue, vignette);
-    this.dof = new DepthOfFieldEffect(this.cam, { worldFocusDistance: 7, worldFocusRange: 5, bokehScale: 3 });
+    this.dof = new DepthOfFieldEffect(this.cam, { worldFocusDistance: 7, worldFocusRange: 5, bokehScale: 1.4 });
     this.dofPass = new EffectPass(this.cam, this.dof);
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.dofPass);
@@ -48,7 +48,8 @@ export class PostFX {
     this.dofPass.enabled = this.focus > 0;
     if (this.focus > 0) {
       this.dof.cocMaterial.worldFocusDistance = this.focus;
-      this.dof.cocMaterial.worldFocusRange = this.focus * 0.6;
+      // gentle: the animated map scenery behind the crew should still read
+      this.dof.cocMaterial.worldFocusRange = this.focus * 1.5;
     }
     this.composer.render(dt);
   }

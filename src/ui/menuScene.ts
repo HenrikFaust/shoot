@@ -4,9 +4,9 @@ import gsap from 'gsap';
 import { CharacterModel } from '../game/actor';
 import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
-import { modelSized } from '../game/assets';
 import { DEFAULT_LOOK, Look } from '../game/looks';
 import { Vfx } from '../game/vfx';
+import { Backdrop, buildBackdrop } from './menuBackdrop';
 
 export type MenuView = 'lobby' | 'campaign' | 'armory' | 'weapon' | 'wardrobe' | 'podium';
 
@@ -39,6 +39,29 @@ function canvasTexture(draw: (g: CanvasRenderingContext2D) => void, size = 128, 
   return t;
 }
 
+
+/** Baseplate studs in two shades. */
+const studCache = new Map<string, THREE.CanvasTexture>();
+function studTexture(a: string, b: string): THREE.CanvasTexture {
+  const key = a + b;
+  let t = studCache.get(key);
+  if (t) return t;
+  const light = `#${new THREE.Color(a).lerp(new THREE.Color(0xffffff), 0.18).getHexString()}`;
+  t = canvasTexture((g) => {
+    g.fillStyle = a;
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle = b;
+    g.beginPath();
+    g.arc(32, 32, 14, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = light;
+    g.beginPath();
+    g.arc(30, 30, 11, 0, Math.PI * 2);
+    g.fill();
+  }, 64, [60, 60]);
+  studCache.set(key, t);
+  return t;
+}
 
 /** Sunburst: light wedges on a grey base, tinted later by the material colour. */
 function raysTexture(): THREE.CanvasTexture {
@@ -143,6 +166,9 @@ export class MenuScene {
   private plane = new THREE.Group();
   private flags: THREE.Mesh[][] = [];
   private camLook = new THREE.Vector3(-2, 1.7, 0);
+  private floor!: THREE.Mesh;
+  private backdrop: Backdrop | null = null;
+  private skyTarget = new THREE.Color(0x9fd8ff);
   private t = 0;
   /** hero turning speed after a flick (rad/s) */
   spinVel = 0;
@@ -218,23 +244,11 @@ export class MenuScene {
 
   private buildLobby(): void {
     const s = this.scene;
-    // Roblox-style baseplate with studs
-    const floorTex = canvasTexture((g) => {
-      g.fillStyle = '#62b84a';
-      g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#56a841';
-      g.beginPath();
-      g.arc(32, 32, 14, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#74c95b';
-      g.beginPath();
-      g.arc(30, 30, 11, 0, Math.PI * 2);
-      g.fill();
-    }, 64, [60, 60]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), toon({ map: floorTex }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    s.add(floor);
+    // Roblox-style baseplate with studs; its colours follow the selected map
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), toon({ map: studTexture('#62b84a', '#56a841') }));
+    this.floor.rotation.x = -Math.PI / 2;
+    this.floor.receiveShadow = true;
+    s.add(this.floor);
 
     // platform with glowing edge
     s.add(boxMesh(0xe9eef5, 3.6, 0.4, 3.6, 0, 0.2, 0));
@@ -260,42 +274,7 @@ export class MenuScene {
       this.crew.push(m);
     });
 
-    // background props: containers, crates, barrels
-    // props stay in the background so they frame the crew instead of fighting the menu
-    s.add(boxMesh(0xc0392b, 6, 2.6, 2.4, -13, 1.3, -11));
-    s.add(boxMesh(0x2e6fb5, 6, 2.6, 2.4, -12.5, 3.9, -11.4));
-    s.add(boxMesh(0xe67e22, 2.4, 2.6, 6, 11, 1.3, -9));
-    s.add(boxMesh(0x9c6b3a, 1.4, 1.4, 1.4, 4.6, 0.7, -2.4));
-    s.add(boxMesh(0x8a5a30, 1.1, 1.1, 1.1, 4.9, 1.95, -2.5));
-    // trees and hills in the back
-    const trees = ['tree:oak', 'tree:default', 'tree:detailed'];
-    ([[-10, -14, 5], [-4, -16, 6], [5, -15, 5.5], [11, -12, 4.5], [-13, -6, 4.8], [14, -4, 5.2], [-8, -9, 4], [9, -8, 4.4]] as const).forEach(([x, z, h], i) => {
-      const t = modelSized(trees[i % trees.length], h);
-      if (t) {
-        t.position.set(x, 0, z);
-        t.rotation.y = i * 1.3;
-        s.add(t);
-      } else {
-        s.add(boxMesh(0x8b5a2b, 0.6, h, 0.6, x, h / 2, z));
-        s.add(boxMesh(0x3fae49, 2.6, 2.2, 2.6, x, h + 0.8, z));
-      }
-    });
-    ([['building:a', -16, -22, 12], ['building:c', 2, -24, 14], ['building:f', 17, -20, 11]] as const).forEach(([k, x, z, h]) => {
-      const b = modelSized(k, h);
-      if (b) {
-        b.position.set(x, 0, z);
-        s.add(b);
-      }
-    });
-    for (const [k, x, z, h] of [['bush:large', -8, -3, 1.4], ['bush:detailed', 6.5, -1, 1.2], ['rock:small', 5.4, 1.6, 0.6]] as const) {
-      const b = modelSized(k, h);
-      if (b) {
-        b.position.set(x, 0, z);
-        s.add(b);
-      }
-    }
-    s.add(boxMesh(0x7fcf6a, 50, 6, 4, 0, 1, -26));
-    s.add(boxMesh(0x6cc45a, 30, 10, 4, -14, 2, -30));
+    // the scenery behind the crew comes from setBackdrop()
 
     const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
     sun.position.set(6, 14, 9);
@@ -565,6 +544,43 @@ export class MenuScene {
     }
   }
 
+  /** Swap the scenery behind the squad for the selected map: the old set drops away, the new one pops up. */
+  setBackdrop(mapId: string): void {
+    if (this.backdrop?.id === mapId) return;
+    const first = !this.backdrop;
+    const old = this.backdrop;
+    const next = buildBackdrop(mapId);
+    this.backdrop = next;
+    this.skyTarget.setHex(next.sky);
+    const fog = this.scene.fog as THREE.Fog;
+    const swap = () => {
+      (this.floor.material as THREE.MeshToonMaterial).map = studTexture(...next.floor);
+      (this.floor.material as THREE.MeshToonMaterial).needsUpdate = true;
+      fog.near = next.fog[0];
+      fog.far = next.fog[1];
+      for (const c of this.clouds) c.visible = next.clouds;
+      this.plane.visible = next.clouds;
+    };
+    this.scene.add(next.group);
+    if (first) {
+      this.sky.setHex(next.sky);
+      swap();
+      return;
+    }
+    if (old) {
+      gsap.to(old.group.position, {
+        y: -16, duration: 0.35, ease: 'power2.in',
+        onComplete: () => { this.scene.remove(old.group); old.dispose(); },
+      });
+    }
+    gsap.delayedCall(0.3, swap);
+    next.group.position.y = -16;
+    gsap.to(next.group.position, { y: 0, duration: 0.75, delay: 0.3, ease: 'back.out(1.2)' });
+    // the squad cheers for the new arena
+    for (const m of this.crew) m.gesture = Math.random() < 0.5 ? 'cheer' : 'wave';
+    this.nextGestureAt = this.t + 2.5;
+  }
+
   private pose(): Pose {
     const narrow = this.camera.aspect < 1.1;
     // phones held sideways: very wide, short picture with UI on both sides
@@ -665,6 +681,13 @@ export class MenuScene {
   }
 
   private animateLife(dt: number): void {
+    this.backdrop?.update(dt, this.t);
+    // sky and fog ease towards the current map's colours
+    this.sky.lerp(this.skyTarget, Math.min(1, dt * 3));
+    if (this.view !== 'weapon') {
+      this.bgColor.copy(this.sky);
+      (this.scene.fog as THREE.Fog).color.copy(this.sky);
+    }
     for (const c of this.clouds) {
       c.position.x += (c.userData.speed as number) * dt;
       if (c.position.x > 55) c.position.x = -55;

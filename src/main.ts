@@ -66,6 +66,8 @@ const prog = save.progress;
 refreshQuests(prog);
 menu.weaponSkins = prog.weaponSkins;
 menu.setHeroLook(save.look);
+// the lobby scenery shows the map you are about to play
+menu.setBackdrop(save.quick.map);
 
 let game: Game | null = null;
 let screen: Screen = 'home';
@@ -244,6 +246,7 @@ function renderPlay() {
   }
   seg($('playDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderPlay(); });
   const map = mapById(q.map);
+  menu.setBackdrop(map.id);
   $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
   $('playModeName').textContent = mode.name;
