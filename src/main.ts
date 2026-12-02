@@ -906,7 +906,7 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
   lastMatch = { opts, mission, returnTo };
-  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look, weaponSkins: prog.weaponSkins }, onEnd);
+  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look, weaponSkins: prog.weaponSkins, playerName: prog.name === 'Player' ? undefined : prog.name }, onEnd);
   if (opts.mode !== 'range') playIntro(game, opts, mission);
   game.renderFn = (s, c, d) => {
     postfx.focus = 0;

@@ -38,6 +38,8 @@ export interface MatchOptions {
   settings?: GameSettings;
   /** the player's wardrobe look */
   look?: Look;
+  /** the name the player typed in their profile */
+  playerName?: string;
   /** weapon id -> pass skin id for the player */
   weaponSkins?: Record<string, string>;
 }
@@ -224,7 +226,8 @@ export class Game {
     this.fx = new Effects(this.scene);
     this.vfx = new Vfx(this.scene);
 
-    const names = shuffle([...BOT_NAMES]);
+    const me = opts.playerName?.trim() || 'You';
+    const names = shuffle(BOT_NAMES.filter((n) => n.toLowerCase() !== me.toLowerCase()));
     const sizes = this.mode.teamSizes ?? [opts.blue ?? TEAM_SIZE, opts.red ?? TEAM_SIZE];
     for (let team = 0; team < 2; team++) {
       for (let i = 0; i < sizes[team]; i++) {
@@ -232,7 +235,7 @@ export class Game {
         // every bot gets its own weapon, drawn from what suits the mode
         const pool = this.mode.botWeapons ?? WEAPONS.map((w) => w.id);
         const def = isPlayer ? weaponById(opts.weapon) : weaponById(pool[(i + team * 2) % pool.length]);
-        const a = new Actor(isPlayer ? 'You' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1, isPlayer ? opts.look : undefined);
+        const a = new Actor(isPlayer ? me : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1, isPlayer ? opts.look : undefined);
         if (isPlayer) {
           a.maxHp = opts.maxHp ?? 100;
           a.speedMul = opts.speedMul ?? 1;

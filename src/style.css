@@ -1662,23 +1662,29 @@ body.phone .br { padding: 1px 5px; grid-template-columns: 14px 1fr 22px 22px 36p
 /* own HP and shields now float above the hero, so the corner bars are gone */
 #hp, #armor { display: none !important; }
 
-/* end card: Menu + Play again always pinned to the bottom, even when the board scrolls */
+/* end card: Play again pinned to the bottom of the card, even when the board scrolls */
 #end .panel { padding-bottom: 0; }
 .end-actions {
   position: sticky; bottom: 0; z-index: 2;
-  display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: stretch;
   margin: 10px -24px 0; padding: 12px 24px 18px;
   background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 14px);
 }
-.end-actions .cta { margin: 0; }
+.end-actions .cta { margin: 0; white-space: nowrap; }
+body.phone .end-actions { margin: 6px -18px 0; padding: 8px 18px 12px; }
+body.phone .end-actions .cta { margin: 0; padding: 8px 6px; font-size: 20px; }
+
+/* Menu button: bottom left, under the podium */
 .end-home {
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  border-radius: 14px; font-family: var(--display); font-size: 20px; letter-spacing: 0.5px;
-  color: #fff; background: #2f6fe4; box-shadow: 0 6px 0 #1d4ba8;
+  position: absolute; z-index: 3;
+  left: calc(20px + var(--safe-l)); bottom: calc(18px + var(--safe-b));
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 22px; border: 3px solid #141a26; border-radius: 14px;
+  font-family: var(--display); font-size: 22px; letter-spacing: 0.5px;
+  color: #fff; background: #2f6fe4; box-shadow: 0 5px 0 #141a26;
   transition: transform 0.08s;
 }
+#end:not(.podium) .end-home { position: static; margin: 10px auto 0; }
 .end-home span { font-size: 1.25em; line-height: 1; }
-.end-home:active { transform: translateY(4px); box-shadow: 0 2px 0 #1d4ba8; }
-body.phone .end-actions { gap: 8px; margin: 6px -18px 0; padding: 8px 18px 12px; }
-body.phone .end-actions .cta { margin: 0; padding: 8px 6px; font-size: 17px; white-space: nowrap; }
-body.phone .end-home { font-size: 16px; border-radius: 12px; box-shadow: 0 4px 0 #1d4ba8; }
+.end-home:active { transform: translateY(4px); box-shadow: 0 1px 0 #141a26; }
+body.phone .end-home { left: calc(14px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); padding: 7px 16px; font-size: 17px; border-radius: 12px; box-shadow: 0 4px 0 #141a26; }
+@media (max-aspect-ratio: 11/10) { :where(html:not(.rot)) .end-home { bottom: auto; top: calc(16px + var(--safe-t, 0px)); } }
