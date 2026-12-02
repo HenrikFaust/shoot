@@ -1662,17 +1662,6 @@ body.phone .br { padding: 1px 5px; grid-template-columns: 14px 1fr 22px 22px 36p
 /* own HP and shields now float above the hero, so the corner bars are gone */
 #hp, #armor { display: none !important; }
 
-/* end card: Play again pinned to the bottom of the card, even when the board scrolls */
-#end .panel { padding-bottom: 0; }
-.end-actions {
-  position: sticky; bottom: 0; z-index: 2;
-  margin: 10px -24px 0; padding: 12px 24px 18px;
-  background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 14px);
-}
-.end-actions .cta { margin: 0; white-space: nowrap; }
-body.phone .end-actions { margin: 6px -18px 0; padding: 8px 18px 12px; }
-body.phone .end-actions .cta { margin: 0; padding: 8px 6px; font-size: 20px; }
-
 /* Menu button: bottom left, under the podium */
 .end-home {
   position: absolute; z-index: 3;

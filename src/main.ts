@@ -1083,7 +1083,6 @@ input.onPause = () => {
 $('pauseBtn').addEventListener('click', () => setPaused(true));
 $('resumeBtn').addEventListener('click', () => setPaused(false));
 $('quitBtn').addEventListener('click', leaveMatch);
-$('againBtn').addEventListener('click', () => lastMatch && startMatch(lastMatch.opts, lastMatch.mission, lastMatch.returnTo));
 $('menuBtn').addEventListener('click', leaveMatch);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game && !game.paused && !introRunning && $('end').classList.contains('hidden')) setPaused(true);
