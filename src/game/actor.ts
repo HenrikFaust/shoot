@@ -391,6 +391,10 @@ export class Actor {
   inBush = false;
   lastShot = -10;
   grenades = 0;
+  /** no grenade spam: one throw every 2 s */
+  grenadeReadyAt = 0;
+  /** 'super ready' sound already played for this charge */
+  superReadyShown = false;
   shieldUntil = 0;
   shieldHp = 0;
   shieldMesh: THREE.Mesh | null = null;

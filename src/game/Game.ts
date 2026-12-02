@@ -10,7 +10,7 @@ import { Hud } from '../ui/hud';
 import { GameMode, createMode } from './modes';
 import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
 import { mapById } from './maps';
-import { Pickup, PickupKind, animatePickup, buildPickupMesh } from './pickups';
+import { Pickup, PickupKind, animatePickup, buildPickupMesh, showRespawn } from './pickups';
 import { Minimap } from '../ui/minimap';
 import type { Look } from './looks';
 import { Vfx } from './vfx';
@@ -102,7 +102,16 @@ interface Grenade {
   to: THREE.Vector3;
   t: number;
   owner: Actor;
+  radius: number;
+  dmg: number;
+  /** split into bomblets after the main blast (rifle super) */
+  cluster?: boolean;
+  /** red circle where it will land, so you can get out of the way */
+  warn: THREE.Mesh;
 }
+
+/** flight time of a thrown grenade: long enough to react to the warning circle */
+const GRENADE_FLIGHT = 0.95;
 
 function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
@@ -148,6 +157,8 @@ export class Game {
   private vfx: Vfx;
   private grenades: Grenade[] = [];
   private beams: { mesh: THREE.Mesh; t: number }[] = [];
+  /** delayed actions (second volleys of supers, bomblets) */
+  private later: { at: number; fn: () => void }[] = [];
   /** set by main.ts to draw through the post-processing chain */
   renderFn: ((scene: THREE.Scene, cam: THREE.Camera, dt: number) => void) | null = null;
   private streak = 0;
@@ -282,6 +293,12 @@ export class Game {
     this.map.updateBushes(this.time, dt, this.actors, this.player);
     this.map.updateCrates(this.time, dt);
     this.updateGrenades(dt);
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      if (now < this.later[i].at) continue;
+      const fn = this.later[i].fn;
+      this.later.splice(i, 1);
+      fn();
+    }
     this.fx.update(dt);
     this.vfx.update(dt);
     for (let i = this.beams.length - 1; i >= 0; i--) {
@@ -417,7 +434,7 @@ export class Game {
       a.dash.t -= dt;
       if (a.dash.t <= 0) {
         a.dash = null;
-        this.explode(a.pos, 3.2, 60, a, 0x9fc4ff);
+        this.explode(a.pos, 4.4, 95, a, 0x9fc4ff, 7);
       }
     }
     a.pos.x += a.vel.x * dt;
@@ -443,11 +460,14 @@ export class Game {
       a.shieldMesh.scale.setScalar(1 + Math.sin(now * 6) * 0.03);
       (a.shieldMesh.material as THREE.MeshBasicMaterial).opacity = on && a.shieldUntil - now < 1.5 ? 0.15 + 0.15 * Math.sin(now * 20) : 0.3;
     }
-    const target = a.jumpCooldown <= 0 ? this.map.jumpAt(a.pos.x, a.pos.z) : null;
+    let target = a.jumpCooldown <= 0 ? this.map.jumpAt(a.pos.x, a.pos.z) : null;
+    // bots only take a pad when it brings them closer to where they are going
+    const dest = a.brain?.destination;
+    if (target && !a.isPlayer && (!dest || target.distanceTo(dest) > a.pos.distanceTo(dest) - 4)) target = null;
     if (target) {
       a.jump = { from: a.pos.clone(), to: target.clone(), t: 0, dur: 0.75 };
       this.vfx.smoke(a.pos, 0.7, 6);
-      if (a.isPlayer) this.sfx.reload();
+      if (a.isPlayer) this.sfx.jump();
       this.fx.sparkle(a.pos, 0xffd23f);
     }
 
@@ -542,13 +562,13 @@ export class Game {
       mz = a.pos.z;
     }
     const moving = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
-    const spread = def.spread * (1 + moving * 0.6) * (now < a.rapidUntil ? 0.35 : 1);
+    const spread = def.spread * (1 + moving * 0.6) * (now < a.rapidUntil ? 0.15 : 1);
     for (let i = 0; i < def.pellets; i++) {
-      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul);
+      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul * (now < a.rapidUntil ? 1.3 : 1));
     }
     this.fx.muzzle(mx, GUN_Y, mz, f, def.color);
     a.model.kick();
-    this.sfx.shot(def.pitch, this.volumeAt(a.pos));
+    this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
     if (a.isPlayer) this.addShake(def.shake);
   }
 
@@ -644,10 +664,10 @@ export class Game {
   // ---------------------------------------------------------------- supers & explosions
 
   /** Area damage with falloff; breaks crates; glowing fireball. */
-  explode(pos: THREE.Vector3, radius: number, dmg: number, owner: Actor, color = 0xff8a1f): void {
+  explode(pos: THREE.Vector3, radius: number, dmg: number, owner: Actor, color = 0xff8a1f, knock = 4): void {
     this.vfx.explosion(pos, radius, color);
     this.fx.burst(pos, [color, 0xffd23f, 0x444444], 18, 8);
-    this.sfx.death(this.volumeAt(pos) + 0.2, true);
+    this.sfx.boom(this.volumeAt(pos) + 0.2);
     const d = this.player.pos.distanceTo(pos);
     if (d < 14) this.addShake(0.6 * (1 - d / 14));
     this.exploding = true;
@@ -657,7 +677,7 @@ export class Game {
       if (dist > radius + RADIUS) continue;
       const k = 1 - Math.min(1, dist / (radius + RADIUS)) * 0.6;
       const dx = (o.pos.x - pos.x) / (dist || 1), dz = (o.pos.z - pos.z) / (dist || 1);
-      this.damage(o, dmg * k, owner, dx * 4, dz * 4);
+      this.damage(o, dmg * k, owner, dx * knock, dz * knock);
     }
     this.exploding = false;
     for (let x = -1; x <= 1; x++) {
@@ -674,40 +694,63 @@ export class Game {
   private useSuper(a: Actor, now: number): void {
     const def = a.weapon.def;
     a.superCharge = 0;
+    a.superReadyShown = false;
     if (a.isPlayer) this.stats.supers++;
     this.vfx.sparkleRing(a.pos, def.color);
     if (a.isPlayer) {
       this.hud.streak(def.superName.toUpperCase(), def.superDesc);
-      this.sfx.streak(4);
-    }
+      this.sfx.superUse();
+      this.addShake(0.4);
+      this.buzz([30, 30, 60]);
+    } else if (this.volumeAt(a.pos) > 0.2) this.sfx.superUse();
     const f = a.facing;
     const fx = Math.sin(f), fz = Math.cos(f);
+    // later volleys only fire while the owner is still alive
+    const after = (sec: number, fn: () => void) => this.later.push({ at: now + sec, fn: () => a.alive && fn() });
     switch (def.super) {
       case 'rapid':
-        a.rapidUntil = now + 4;
-        a.weapon.rateMul = 2.2;
+        // pistol: Deadeye · minigun: Overdrive (plus a vest)
+        a.rapidUntil = now + (def.id === 'minigun' ? 6 : 5);
+        a.weapon.rateMul = def.id === 'minigun' ? 2 : 2.5;
         a.weapon.freeAmmo = true;
+        if (def.id === 'minigun') a.armor = Math.max(a.armor, 50);
         break;
       case 'ring':
-        for (let i = 0; i < 36; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, (i / 36) * Math.PI * 2, def, def.damage * 1.2);
+        // three spinning rings of bullets
+        for (let r = 0; r < 3; r++) {
+          after(r * 0.18, () => {
+            for (let i = 0; i < 24; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, (i / 24 + r / 72) * Math.PI * 2, def, def.damage * 1.4);
+            this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
+          });
+        }
         break;
       case 'fan':
-        for (let i = -4; i <= 4; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, f + i * 0.14, def, def.damage);
+        for (let v = 0; v < 2; v++) {
+          after(v * 0.3, () => {
+            const ff = a.facing;
+            for (let i = -6; i <= 6; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, ff + i * 0.13, def, def.damage * 1.4);
+            this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
+          });
+        }
         break;
       case 'barrage':
-        for (let i = -2; i <= 2; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, f + i * 0.12, def, def.damage);
+        for (let v = 0; v < 2; v++) {
+          after(v * 0.35, () => {
+            const ff = a.facing;
+            for (let i = -3; i <= 3; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, ff + i * 0.11, def, def.damage);
+            this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
+          });
+        }
         break;
       case 'grenade': {
         const t = this.nearestVisibleEnemy(a, 16);
         const to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + fx * 10, 0, a.pos.z + fz * 10);
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), toon({ color: 0x3a4a2a }));
-        mesh.castShadow = true;
-        this.scene.add(mesh);
-        this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a });
+        this.lob(a, to, 0.34, 4.6, 130, true);
         break;
       }
       case 'dash':
-        a.dash = { dx: fx, dz: fz, t: 0.28 };
+        a.dash = { dx: fx, dz: fz, t: 0.38 };
+        a.invulnUntil = Math.max(a.invulnUntil, now + 0.4);
         this.vfx.smoke(a.pos, 0.8, 6);
         break;
       case 'beam': {
@@ -718,14 +761,17 @@ export class Game {
           const rx = o.pos.x - a.pos.x, rz = o.pos.z - a.pos.z;
           const along = rx * fx + rz * fz;
           if (along < 0 || along > len) continue;
-          if (Math.abs(rx * fz - rz * fx) < 1) this.damage(o, 130, a, fx * 3, fz * 3);
+          if (Math.abs(rx * fz - rz * fx) < 1.5) this.damage(o, 220, a, fx * 6, fz * 6);
         }
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, len), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.color).multiplyScalar(4) }));
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, len), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.color).multiplyScalar(4) }));
         beam.position.set(a.pos.x + fx * len / 2, GUN_Y, a.pos.z + fz * len / 2);
         beam.rotation.y = f;
         this.scene.add(beam);
-        this.beams.push({ mesh: beam, t: 0.4 });
-        this.addShake(0.8);
+        this.beams.push({ mesh: beam, t: 0.5 });
+        if (a.isPlayer) {
+          this.addShake(0.9);
+          this.hitstop = 0.12;
+        }
         break;
       }
       case 'wave':
@@ -733,30 +779,71 @@ export class Game {
           if (!o.alive || o.team === a.team) continue;
           const rx = o.pos.x - a.pos.x, rz = o.pos.z - a.pos.z;
           const dist = Math.hypot(rx, rz);
-          if (dist > 10 || (rx * fx + rz * fz) / (dist || 1) < 0.45) continue;
-          this.damage(o, 35, a, (rx / dist) * 16, (rz / dist) * 16);
-          o.slowUntil = now + 1.8;
+          if (dist > 13 || (rx * fx + rz * fz) / (dist || 1) < 0.3) continue;
+          this.damage(o, 60, a, (rx / dist) * 24, (rz / dist) * 24);
+          o.slowUntil = now + 3;
         }
-        for (let i = 0; i < 30; i++) {
-          const ang = f + (Math.random() - 0.5) * 1.6, sp = 8 + Math.random() * 10;
-          this.fx.spawn(a.pos.x, 1, a.pos.z, 0x4fc3ff, Math.sin(ang) * sp, 2 + Math.random() * 3, Math.cos(ang) * sp, 0.6, 0.25);
+        for (let i = 0; i < 50; i++) {
+          const ang = f + (Math.random() - 0.5) * 2, sp = 9 + Math.random() * 12;
+          this.fx.spawn(a.pos.x, 1, a.pos.z, 0x4fc3ff, Math.sin(ang) * sp, 2 + Math.random() * 3, Math.cos(ang) * sp, 0.7, 0.28);
         }
         break;
     }
   }
 
+  /** Throw something explosive in an arc; a red circle marks the landing spot. */
+  private lob(a: Actor, to: THREE.Vector3, size: number, radius: number, dmg: number, cluster = false): void {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 10, 8), toon({ color: cluster ? 0x3a4a2a : 0x4a5a2a }));
+    mesh.castShadow = true;
+    const warn = new THREE.Mesh(
+      new THREE.RingGeometry(radius - 0.35, radius, 40),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b30).multiplyScalar(1.4), transparent: true, opacity: 0.6, depthWrite: false }),
+    );
+    warn.rotation.x = -Math.PI / 2;
+    warn.position.set(to.x, 0.06, to.z);
+    // faint red fill inside the ring
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(radius - 0.35, 40),
+      new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.18, depthWrite: false }),
+    );
+    disc.position.z = -0.01;
+    warn.add(disc);
+    this.scene.add(mesh, warn);
+    this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a, radius, dmg, cluster, warn });
+  }
+
   private updateGrenades(dt: number): void {
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const g = this.grenades[i];
-      g.t += dt / 0.75;
+      g.t += dt / GRENADE_FLIGHT;
       const k = Math.min(1, g.t);
       g.mesh.position.lerpVectors(g.from, g.to, k);
       g.mesh.position.y = 1.4 + Math.sin(k * Math.PI) * 4;
       g.mesh.rotation.x += dt * 12;
+      const wm = g.warn.material as THREE.MeshBasicMaterial;
+      wm.opacity = 0.55 + 0.4 * Math.abs(Math.sin(k * 14));
+      g.warn.scale.setScalar(0.6 + 0.4 * k);
       if (k >= 1) {
-        this.scene.remove(g.mesh);
+        this.scene.remove(g.mesh, g.warn);
+        g.mesh.geometry.dispose();
+        g.warn.geometry.dispose();
+        wm.dispose();
+        for (const c of g.warn.children as THREE.Mesh[]) {
+          c.geometry.dispose();
+          (c.material as THREE.Material).dispose();
+        }
         this.grenades.splice(i, 1);
-        this.explode(g.to, 3.8, 95, g.owner);
+        this.explode(g.to, g.radius, g.dmg, g.owner);
+        if (g.cluster) {
+          // five bomblets pop around the main blast
+          for (let b = 0; b < 5; b++) {
+            const ang = (b / 5) * Math.PI * 2 + Math.random() * 0.5, r = 2.5 + Math.random() * 1.5;
+            const at = new THREE.Vector3(g.to.x + Math.sin(ang) * r, 0, g.to.z + Math.cos(ang) * r);
+            if (this.map.solidAt(at.x, at.z)) continue;
+            const owner = g.owner;
+            this.later.push({ at: this.time + 0.25 + b * 0.07, fn: () => this.explode(at, 2.4, 45, owner, 0xffd23f, 3) });
+          }
+        }
       }
     }
   }
@@ -820,6 +907,8 @@ export class Game {
     if (k >= 1) {
       a.jump = null;
       a.jumpCooldown = 1;
+      a.brain?.clearPath();
+      if (a.isPlayer) this.sfx.land();
       a.model.root.position.y = 0;
       this.fx.sparkle(a.pos, 0xffd23f);
       this.vfx.smoke(a.pos, 0.9, 8);
@@ -851,7 +940,7 @@ export class Game {
   /** One mirrored pair of grenades and one of shields. */
   private placeExtras(): void {
     const W = this.map.worldW;
-    for (const [kind, respawn] of [['grenade', 22], ['shield', 35]] as const) {
+    for (const [kind, respawn] of [['grenade', 30], ['shield', 35]] as const) {
       const p = this.map.randomOpen((v) => v.x > W * 0.22 && v.x < W * 0.45 && this.pickups.every((q) => q.pos.distanceTo(v) > 6));
       this.addPickup(kind, p, respawn, 0);
       this.addPickup(kind, new THREE.Vector3(W - p.x, 0, p.z), respawn, 0);
@@ -873,6 +962,8 @@ export class Game {
 
   /** Lob a grenade at the aim point (mouse), the nearest enemy, or straight ahead. */
   throwGrenade(a: Actor): void {
+    if (this.time < a.grenadeReadyAt) return;
+    a.grenadeReadyAt = this.time + 2;
     a.grenades--;
     let to: THREE.Vector3;
     if (a.isPlayer && this.input.mouseActive && !this.input.isTouch) {
@@ -883,11 +974,8 @@ export class Game {
       const t = this.nearestVisibleEnemy(a, 14);
       to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + Math.sin(a.facing) * 9, 0, a.pos.z + Math.cos(a.facing) * 9);
     }
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), toon({ color: 0x4a5a2a }));
-    mesh.castShadow = true;
-    this.scene.add(mesh);
-    this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a });
-    if (a.isPlayer) this.sfx.reload();
+    this.lob(a, to, 0.26, 3.8, 95);
+    if (a.isPlayer) this.sfx.grenadeThrow();
   }
 
   private placeArmor(pairs: number): void {
@@ -917,32 +1005,33 @@ export class Game {
           p.active = true;
           p.mesh.visible = true;
           p.spawnT = this.time;
-        }
+          showRespawn(p, this.time);
+        } else if (p.respawn > 0) showRespawn(p, this.time);
         continue;
       }
       animatePickup(p, this.time);
       for (const a of this.actors) {
         if (!a.alive || Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > 1.1) continue;
         if (p.kind === 'grenade') {
-          if (a.grenades >= 3) continue;
-          a.grenades = Math.min(3, a.grenades + 2);
+          if (a.grenades >= 2) continue;
+          a.grenades++;
           if (a.isPlayer) {
-            this.hud.popup(a.pos, '+2 💣');
-            this.sfx.pickup('intel');
+            this.hud.popup(a.pos, '+1 💣');
+            this.sfx.pickup('grenade');
           }
         } else if (p.kind === 'shield') {
           if (this.time < a.shieldUntil) continue;
           this.giveShield(a);
           if (a.isPlayer) {
             this.hud.popup(a.pos, 'SHIELD');
-            this.sfx.pickup('health');
+            this.sfx.pickup('shield');
           }
         } else if (p.kind === 'armor') {
           if (a.armor >= 50) continue;
           a.armor = 50;
           if (a.isPlayer) {
             this.hud.popup(a.pos, '+50 🛡');
-            this.sfx.pickup('health');
+            this.sfx.pickup('armor');
           }
         } else if (p.kind === 'health') {
           if (a.hp >= a.maxHp) continue;
@@ -963,8 +1052,10 @@ export class Game {
         if (a.isPlayer) this.stats.pickups++;
         this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : 0xffd23f);
         p.active = false;
-        p.mesh.visible = false;
         p.respawnAt = this.time + p.respawn;
+        // one-shot pickups vanish, the others leave a timer behind
+        if (p.respawn > 0) showRespawn(p, this.time);
+        else p.mesh.visible = false;
         break;
       }
     }
@@ -1004,9 +1095,10 @@ export class Game {
     if (a.isPlayer) this.hud.setWeapon(def.name);
   }
 
-  announce(title: string, sub: string): void {
+  announce(title: string, sub: string, sound: 'chime' | 'grab' | 'stolen' | 'capture' | 'lost' | 'return' | 'none' = 'chime'): void {
     this.hud.banner(title, sub, 1.6);
-    this.sfx.kill();
+    if (sound === 'chime') this.sfx.chime();
+    else if (sound !== 'none') this.sfx.flag(sound);
   }
 
   private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number, crit = false): void {
@@ -1016,13 +1108,25 @@ export class Game {
       const s = Math.min(v.shieldHp, amount);
       v.shieldHp -= s;
       amount -= s;
+      if (v.shieldHp <= 0 && (v.isPlayer || by.isPlayer)) {
+        this.sfx.shieldBreak();
+        this.fx.burst(v.pos, [0x7ff0ff, 0xffffff], 16, 5);
+      }
       this.fx.sparks(v.pos.x, 1.5, v.pos.z, 0x7ff0ff, 4);
       if (amount <= 0) return;
     }
     const soak = Math.min(v.armor, amount);
     v.armor -= soak;
     v.hp -= amount - soak;
-    if (by !== v && by.alive) by.superCharge = Math.min(1, by.superCharge + amount / by.weapon.def.superCost);
+    if (by !== v && by.alive) {
+      by.superCharge = Math.min(1, by.superCharge + amount / by.weapon.def.superCost);
+      if (by.isPlayer && by.superCharge >= 1 && !by.superReadyShown) {
+        by.superReadyShown = true;
+        this.sfx.superReady();
+        this.hud.popup(by.pos, 'SUPER READY');
+        this.buzz(40);
+      }
+    }
     v.model.hitFlash();
     v.model.flinch();
     v.vel.x += dx * 3;
@@ -1064,9 +1168,9 @@ export class Game {
         this.money += MONEY_PER_KILL;
         this.hud.popup(v.pos, `+${MONEY_PER_KILL} $`);
       }
-      this.sfx.kill();
-      this.addShake(0.25);
       this.countStreak();
+      this.sfx.kill(this.multi);
+      this.addShake(0.25);
       this.hitstop = 0.07;
       this.buzz([25, 40, 45]);
     }

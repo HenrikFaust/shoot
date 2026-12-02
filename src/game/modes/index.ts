@@ -183,7 +183,7 @@ class CaptureFlag implements GameMode {
         if (!c.alive) {
           f.carrier = null;
           f.droppedAt = g.time;
-          if (c.team === 0 || f.team === 0) g.announce('Flag dropped!', '');
+          if (c.team === 0 || f.team === 0) g.announce('Flag dropped!', '', 'chime');
         } else {
           f.pos.copy(c.pos);
           const ownFlag = this.flags[c.team];
@@ -191,7 +191,7 @@ class CaptureFlag implements GameMode {
             this.scores[c.team]++;
             if (c.isPlayer) g.stats.captures++;
             this.resetFlag(f);
-            g.announce(c.team === 0 ? 'CAPTURED!' : 'Red captured!', `${this.scores[0]} : ${this.scores[1]}`);
+            g.announce(c.team === 0 ? 'CAPTURED!' : 'Red captured!', `${this.scores[0]} : ${this.scores[1]}`, c.team === 0 ? 'capture' : 'lost');
           }
         }
       } else {
@@ -200,12 +200,12 @@ class CaptureFlag implements GameMode {
           if (a.team !== f.team) {
             f.carrier = a;
             f.atHome = false;
-            if (a.isPlayer) g.announce('You have the flag!', 'Bring it to your base');
-            else if (f.team === 0) g.announce('Your flag was stolen!', 'Get it back');
+            if (a.isPlayer) g.announce('You have the flag!', 'Bring it to your base', 'grab');
+            else if (f.team === 0) g.announce('Your flag was stolen!', 'Get it back', 'stolen');
             break;
           } else if (!f.atHome) {
             this.resetFlag(f);
-            if (a.team === 0) g.announce('Flag returned!', '');
+            if (a.team === 0) g.announce('Flag returned!', '', 'return');
             break;
           }
         }

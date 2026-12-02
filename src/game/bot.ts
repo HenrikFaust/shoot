@@ -79,6 +79,16 @@ export class BotBrain {
     return best;
   }
 
+  /** Where the bot is currently walking to. */
+  get destination(): Vector3 | null {
+    return this.pathGoal;
+  }
+
+  /** After a jump pad the old path is behind us. */
+  clearPath(): void {
+    this.path = [];
+  }
+
   reset(): void {
     this.path = [];
     this.pathGoal = null;
@@ -134,7 +144,7 @@ export class BotBrain {
       a.facing = turnToward(a.facing, want, d.turnSpeed * dt);
       const aligned = Math.abs(angleDiff(a.facing, want)) < 0.2;
       a.wantFire = aligned && now - this.seenAt > d.reaction && bestD < w.def.range * 0.9;
-      if (a.grenades > 0 && bestD > 6 && bestD < 13 && Math.random() < dt * 0.4) a.wantGrenade = true;
+      if (a.grenades > 0 && bestD > 6 && bestD < 13 && Math.random() < dt * 0.25) a.wantGrenade = true;
       if (a.superCharge >= 1 && aligned && bestD < Math.min(w.def.range * 0.8, w.def.super === 'dash' ? 8 : 16)) a.wantSuper = true;
 
       const ux = (best.pos.x - a.pos.x) / bestD;

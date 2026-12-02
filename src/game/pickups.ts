@@ -85,7 +85,18 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.04;
   g.add(ring);
+  // fills up while the pickup is away, so you can see when it comes back
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(0.55, 32),
+    new THREE.MeshBasicMaterial({ color: RING_COLOR[kind], transparent: true, opacity: 0.35, depthWrite: false }),
+  );
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.05;
+  fill.visible = false;
+  g.add(fill);
   g.userData.item = item;
+  g.userData.ring = ring;
+  g.userData.fill = fill;
   return g;
 }
 
@@ -97,4 +108,17 @@ export function animatePickup(p: Pickup, t: number): void {
   p.mesh.scale.setScalar(Math.max(0.01, elastic(k)));
   item.rotation.y = t * 2;
   item.position.y = 0.8 + Math.sin(t * 3 + p.pos.x) * 0.15;
+}
+
+/** Empty spot: dim ring plus a disc that grows until the item is back. */
+export function showRespawn(p: Pickup, t: number): void {
+  const { item, ring, fill } = p.mesh.userData as { item: THREE.Object3D; ring: THREE.Mesh; fill: THREE.Mesh };
+  const away = !p.active;
+  item.visible = !away;
+  fill.visible = away;
+  (ring.material as THREE.MeshBasicMaterial).opacity = away ? 0.3 : 0.85;
+  if (away) {
+    const k = Math.max(0, Math.min(1, 1 - (p.respawnAt - t) / p.respawn));
+    fill.scale.setScalar(Math.max(0.01, k));
+  }
 }

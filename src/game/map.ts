@@ -37,7 +37,7 @@ export class GameMap {
   private jumpTargets = new Map<number, THREE.Vector3>();
 
   constructor(readonly def: MapDef) {
-    const rows = def.half.map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
+    const rows = keepPadsAwayFromBase(def.half).map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
     this.h = rows.length;
     this.w = rows[0].length;
     this.cells = new Uint8Array(this.w * this.h);
@@ -240,7 +240,8 @@ export class GameMap {
           if (dx && dz && (SOLID(this.cell(cx + dx, cz)) || SOLID(this.cell(cx, cz + dz)))) continue;
           const ni = nz * W + nx;
           if (closed[ni]) continue;
-          const ng = g[cur] + (dx && dz ? 1.414 : 1);
+          // jump pads would fling bots away, so they walk around them when they can
+          const ng = g[cur] + (dx && dz ? 1.414 : 1) + (this.cells[ni] === 7 ? 12 : 0);
           if (ng < g[ni]) {
             g[ni] = ng;
             f[ni] = ng + h(nx, nz);
@@ -614,4 +615,30 @@ function makeFloorTexture(w: number, h: number, a: string, b: string): THREE.Tex
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+/**
+ * Jump pads right next to a base (where the flag stands) throw people away from it
+ * and bots get stuck there, so push any pad within 9 tiles of a spawn further out
+ * along its row, onto the first free tile.
+ */
+function keepPadsAwayFromBase(half: string[]): string[] {
+  const rows = half.map((r) => [...r]);
+  const spawns: [number, number][] = [];
+  rows.forEach((r, z) => r.forEach((c, x) => c === 'A' && spawns.push([x, z])));
+  const near = (x: number, z: number) => spawns.some(([sx, sz]) => Math.max(Math.abs(sx - x), Math.abs(sz - z)) < 9);
+  const free = (x: number, z: number) => rows[z]?.[x] === '.' &&
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => rows[z + dz]?.[x + dx] !== '#');
+  rows.forEach((r, z) => r.forEach((c, x) => {
+    if (c !== 'j' || !near(x, z)) return;
+    for (let nx = x + 1; nx < r.length - 1; nx++) {
+      if (!near(nx, z) && free(nx, z)) {
+        r[x] = '.';
+        r[nx] = 'j';
+        return;
+      }
+    }
+    r[x] = '.';
+  }));
+  return rows.map((r) => r.join(''));
 }
