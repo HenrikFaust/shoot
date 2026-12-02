@@ -51,6 +51,25 @@ const postfx = new PostFX(renderer);
 const hud = new Hud();
 const sfx = new Sfx();
 
+// iPhone home-screen apps and Safari like to keep an old build around: whenever the page
+// opens or comes back to the front, ask the server for the current index.html and reload
+// if it points to a newer bundle (never mid-match)
+function checkForUpdate(): void {
+  const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src*="assets/index-"]')?.getAttribute('src');
+  if (!mine) return;
+  fetch(`${location.pathname}?v=${Date.now()}`, { cache: 'no-store' })
+    .then((r) => r.text())
+    .then((html) => {
+      const live = html.match(/assets\/index-[^"']+\.js/)?.[0];
+      if (live && !mine.endsWith(live) && document.getElementById('hud')?.classList.contains('hidden')) location.reload();
+    })
+    .catch(() => {});
+}
+checkForUpdate();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkForUpdate();
+});
+
 // load the 3D models before the first menu is built
 await loadAssets((done, total) => {
   const el = document.getElementById('loadingBar');
@@ -68,6 +87,7 @@ menu.weaponSkins = prog.weaponSkins;
 menu.setHeroLook(save.look);
 // the lobby scenery shows the map you are about to play
 menu.setBackdrop(save.quick.map);
+menu.setMode(save.quick.mode);
 
 let game: Game | null = null;
 let screen: Screen = 'home';
@@ -249,6 +269,7 @@ function renderPlay() {
   menu.setBackdrop(map.id);
   $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
+  menu.setMode(mode.id);
   $('playModeName').textContent = mode.name;
   $('playModeDesc').textContent = `${mode.desc} · ${mapById(q.map).name}`;
   $('playWeapon').textContent = `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;

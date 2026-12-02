@@ -6,6 +6,7 @@ import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
 import { DEFAULT_LOOK, Look } from '../game/looks';
 import { Vfx } from '../game/vfx';
+import { modelSized } from '../game/assets';
 import { Backdrop, buildBackdrop } from './menuBackdrop';
 
 export type MenuView = 'lobby' | 'campaign' | 'armory' | 'weapon' | 'wardrobe' | 'podium';
@@ -167,6 +168,10 @@ export class MenuScene {
   private flags: THREE.Mesh[][] = [];
   private camLook = new THREE.Vector3(-2, 1.7, 0);
   private floor!: THREE.Mesh;
+  private flagGroup = new THREE.Group();
+  private modeProps = new Map<string, THREE.Group>();
+  private modeId = 'flag';
+  private modeAnims = new Map<string, (t: number) => void>();
   private backdrop: Backdrop | null = null;
   private skyTarget = new THREE.Color(0x9fd8ff);
   private t = 0;
@@ -225,18 +230,21 @@ export class MenuScene {
     this.plane.position.set(-60, 17, -24);
     s.add(this.plane);
     // team flags with segmented cloth that ripples
+    // team flags only belong to Capture the Flag; other modes get their own props (setMode)
+    this.modeProps.set('flag', this.flagGroup);
+    s.add(this.flagGroup);
     ([[-6.5, -4, 0x3b82f6], [6.8, -5, 0xef4444]] as const).forEach(([x, z, color]) => {
       const pole = new THREE.Mesh(box, toon({ color: 0xe6ecf5 }));
       pole.scale.set(0.18, 6, 0.18);
       pole.position.set(x, 3, z);
-      s.add(pole);
+      this.flagGroup.add(pole);
       const mat = toon({ color });
       const segs: THREE.Mesh[] = [];
       for (let i = 0; i < 6; i++) {
         const seg = new THREE.Mesh(box, mat);
         seg.scale.set(0.42, 1.4, 0.06);
         seg.position.set(x + 0.3 + i * 0.4, 5.2, z);
-        s.add(seg);
+        this.flagGroup.add(seg);
         segs.push(seg);
       }
       this.flags.push(segs);
@@ -545,6 +553,137 @@ export class MenuScene {
     }
   }
 
+  /** Props next to the squad that match the selected game mode (flags only for Capture the Flag). */
+  setMode(id: string): void {
+    if (id === this.modeId && this.modeProps.has(id)) return;
+    const prev = this.modeProps.get(this.modeId);
+    this.modeId = id;
+    let g = this.modeProps.get(id);
+    if (!g) {
+      g = this.buildModeProps(id);
+      this.modeProps.set(id, g);
+      this.scene.add(g);
+    }
+    if (prev && prev !== g) prev.visible = false;
+    g.visible = true;
+    g.scale.setScalar(0.01);
+    gsap.to(g.scale, { x: 1, y: 1, z: 1, duration: 0.5, ease: 'back.out(1.6)' });
+  }
+
+  private buildModeProps(id: string): THREE.Group {
+    const g = new THREE.Group();
+    const box = (color: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, basic = false) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), basic ? new THREE.MeshBasicMaterial({ color, toneMapped: false }) : toon({ color }));
+      m.position.set(x, y, z);
+      m.castShadow = !basic;
+      g.add(m);
+      return m;
+    };
+    const placeModel = (key: string, h: number, x: number, z: number, rot = 0) => {
+      const m = modelSized(key, h);
+      if (m) {
+        m.position.set(x, 0, z);
+        m.rotation.y = rot;
+        g.add(m);
+      }
+    };
+    if (id === 'tdm') {
+      // scoreboard on two posts: blue vs red, first to 15
+      box(0x3a3f4a, 0.25, 4.2, 0.25, -8.4, 2.1, -5);
+      box(0x3a3f4a, 0.25, 4.2, 0.25, -4.6, 2.1, -5);
+      box(0x1b2030, 4.4, 2.2, 0.3, -6.5, 4.2, -5);
+      const tex = textTexture('15 KILLS', 512, 128, '#ffd23f', '#141a26', '900 80px Arial Black, Arial, sans-serif');
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false }));
+      label.position.set(-6.5, 4.65, -4.84);
+      g.add(label);
+      const blue = box(0x4f93ff, 1.4, 0.7, 0.05, -7.4, 3.75, -4.83, true);
+      const red = box(0xff5a5a, 1.4, 0.7, 0.05, -5.6, 3.75, -4.83, true);
+      this.modeAnims.set(id, (t) => {
+        const k = 0.75 + 0.25 * Math.sin(t * 3);
+        (blue.material as THREE.MeshBasicMaterial).color.setRGB(0.31 * k * 1.6, 0.58 * k * 1.6, 1.0 * k * 1.6);
+        (red.material as THREE.MeshBasicMaterial).color.setRGB(1.0 * (1.75 - k) , 0.35 * (1.75 - k), 0.35 * (1.75 - k));
+      });
+      // shooting range on the other side
+      placeModel('target:large', 2.4, 6.6, -5.5, -0.4);
+      placeModel('target:small', 1.6, 8.2, -4, -0.7);
+      placeModel('crate:blaster', 1.1, 5.2, -4.4, 0.3);
+    } else if (id === 'zone') {
+      // the squad stands inside a glowing capture ring with a light beam
+      const ring = new THREE.Mesh(new THREE.RingGeometry(5.6, 6, 64), new THREE.MeshBasicMaterial({ color: 0xffd23f, toneMapped: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 0.06, -3);
+      g.add(ring);
+      const wall = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 5.8, 1.6, 64, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+      wall.position.set(0, 0.8, -3);
+      g.add(wall);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 16, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1a0, transparent: true, opacity: 0.22, depthWrite: false }));
+      beam.position.set(0, 8, -9);
+      g.add(beam);
+      box(0x3a3f4a, 2.4, 0.6, 2.4, 0, 0.3, -9);
+      const core = box(0xffd23f, 0.9, 0.9, 0.9, 0, 1.6, -9, true);
+      this.modeAnims.set(id, (t) => {
+        wall.scale.y = 1 + Math.sin(t * 2) * 0.25;
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.6 + 0.35 * Math.sin(t * 3);
+        core.rotation.set(t, t * 1.3, 0);
+        core.position.y = 1.6 + Math.sin(t * 1.5) * 0.25;
+      });
+    } else if (id === 'ladder') {
+      // Gun Game: a carousel of floating weapons that keeps turning
+      const ring = new THREE.Group();
+      ring.position.set(-7, 2.6, -5);
+      g.add(ring);
+      box(0x3a3f4a, 1.6, 0.5, 1.6, -7, 0.25, -5);
+      const ids = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'rocket'];
+      ids.forEach((wid, i) => {
+        const gun = buildGun(weaponById(wid), true);
+        const len = gun.userData.length as number;
+        gun.scale.setScalar(1.3 / len);
+        const a = (i / ids.length) * Math.PI * 2;
+        gun.position.set(Math.cos(a) * 1.7, Math.sin(i * 1.7) * 0.3, Math.sin(a) * 1.7);
+        gun.rotation.y = -a;
+        ring.add(gun);
+      });
+      // podium steps numbered 1-2-3 on the right
+      ([[6.2, 1.2, 0xffd23f], [7.6, 0.8, 0xc9d2df], [4.8, 0.5, 0xd98a4a]] as const).forEach(([x, h, c]) => box(c, 1.3, h, 1.3, x, h / 2, -5));
+      const crown = box(0xffd23f, 0.6, 0.35, 0.6, 6.2, 1.8, -5, true);
+      this.modeAnims.set(id, (t) => {
+        ring.rotation.y = t * 0.6;
+        crown.rotation.y = t * 1.5;
+        crown.position.y = 1.8 + Math.sin(t * 2) * 0.12;
+      });
+    } else if (id === 'last') {
+      // Showdown: power boxes, glowing cubes and a wisp of poison gas
+      const cubes: THREE.Mesh[] = [];
+      ([[-6.8, -5], [7, -5.5]] as const).forEach(([x, z]) => {
+        box(0x5b6478, 1.8, 1.8, 1.8, x, 0.9, z);
+        box(0x3a3f4a, 1.9, 0.25, 1.9, x, 1.85, z);
+        for (const dx of [-0.45, 0.45]) box(0x7dff4a, 0.45, 0.5, 0.05, x + dx, 1.05, z + 0.91, true);
+        cubes.push(box(0x7dff4a, 0.5, 0.5, 0.5, x, 2.6, z, true));
+      });
+      const gas: THREE.Mesh[] = [];
+      const gasMat = new THREE.MeshBasicMaterial({ color: 0x7dff4a, transparent: true, opacity: 0.25, depthWrite: false });
+      for (let i = 0; i < 14; i++) {
+        const p = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), gasMat);
+        p.userData = { a: (i / 14) * Math.PI * 2, r: 11 + Math.random() * 3, s: 1 + Math.random() * 1.4 };
+        g.add(p);
+        gas.push(p);
+      }
+      this.modeAnims.set(id, (t) => {
+        cubes.forEach((c, i) => {
+          c.rotation.set(t * 1.2, t * 1.6 + i, 0);
+          c.position.y = 2.6 + Math.sin(t * 2 + i) * 0.2;
+        });
+        for (const p of gas) {
+          const a = p.userData.a + t * 0.08;
+          p.position.set(Math.cos(a) * p.userData.r, 0.6 + Math.sin(t + p.userData.a) * 0.3, -6 + Math.sin(a) * p.userData.r * 0.6);
+          p.scale.setScalar(p.userData.s * (1 + Math.sin(t * 1.3 + p.userData.a) * 0.2));
+          p.rotation.y = t * 0.3;
+        }
+      });
+    }
+    return g;
+  }
+
   /** Swap the scenery behind the squad for the selected map: the old set drops away, the new one pops up. */
   setBackdrop(mapId: string): void {
     if (this.backdrop?.id === mapId) return;
@@ -683,6 +822,7 @@ export class MenuScene {
 
   private animateLife(dt: number): void {
     this.backdrop?.update(dt, this.t);
+    this.modeAnims.get(this.modeId)?.(this.t);
     // sky and fog ease towards the current map's colours
     this.sky.lerp(this.skyTarget, Math.min(1, dt * 3));
     if (this.view !== 'weapon') {

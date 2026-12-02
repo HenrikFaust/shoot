@@ -263,6 +263,74 @@ function dune(): Backdrop {
     weed.position.set(-24 + u * 48, 0.6 + Math.abs(Math.sin(t * 4)) * 0.6, -6);
     weed.rotation.z = -t * 5;
   });
+  // old town wall with battlements and a gate behind the houses
+  for (let x = -30; x <= 30; x += 4) {
+    if (Math.abs(x - 10) < 2) continue;
+    k.box(0xd9a865, 4, 5, 1.6, x, 2.5, -30);
+    k.box(0xc9985a, 1.2, 0.9, 1.6, x - 1.2, 5.45, -30);
+    k.box(0xc9985a, 1.2, 0.9, 1.6, x + 1.2, 5.45, -30);
+  }
+  k.box(0xc9985a, 2, 7, 2, 8, 3.5, -30);
+  k.box(0xc9985a, 2, 7, 2, 12, 3.5, -30);
+  k.box(0xb5864a, 6, 1.4, 2, 10, 6.4, -30);
+  // second row of houses peeking over the wall
+  ([[-24, 7, 0xf0d29c], [-18, 9, 0xe8c38a], [-2, 8, 0xf3dcab], [16, 10, 0xe2b97a], [23, 7, 0xf0d29c]] as const)
+    .forEach(([x, h, c]) => k.house(c, 0xc99a5b, 0x6b4a2a, 5, h, 4, x, -35));
+  // minaret with a dome and a little balcony
+  k.cyl(0xf3dcab, 1.1, 16, -12, 8, -33);
+  k.cyl(0xc99a5b, 1.6, 0.5, -12, 12, -33);
+  const mdome = new THREE.Mesh(new THREE.SphereGeometry(1.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), k.mat(0x4fb3c9));
+  mdome.position.set(-12, 16, -33);
+  k.g.add(mdome);
+  // flat-topped mesas far away
+  for (const [x, w, h] of [[-40, 18, 9], [-14, 12, 6], [30, 22, 11]] as const) {
+    k.box(0xd08a4a, w, h, 8, x, h / 2, -55);
+    k.box(0xc07a3a, w * 0.9, 0.8, 7.4, x, h + 0.4, -55);
+  }
+  // market: striped awnings over stalls with fruit crates
+  ([[11, -7, 0xff5a4e], [15, -9, 0x3d8bff], [-15, -8, 0x3fcf6e]] as const).forEach(([x, z, c]) => {
+    for (const dx of [-1.3, 1.3]) k.box(0x8a5a30, 0.15, 2.6, 0.15, x + dx, 1.3, z);
+    const aw = k.box(c, 3, 0.15, 2, x, 2.7, z + 0.3);
+    aw.rotation.x = 0.25;
+    k.box(0xffffff, 3, 0.16, 0.4, x, 2.72, z - 0.1).rotation.x = 0.25;
+    k.box(0x9b6a3a, 2.4, 0.8, 1.2, x, 0.4, z);
+    for (let i = 0; i < 5; i++) k.box([0xff8a1f, 0xffd23f, 0xff4d4d, 0x7dcf4a, 0xb060ff][i], 0.32, 0.32, 0.32, x - 0.9 + i * 0.45, 0.96, z + rnd(-0.3, 0.3));
+  });
+  // bunting between two houses
+  const flags: THREE.Mesh[] = [];
+  for (let i = 0; i < 9; i++) {
+    const f = k.box([0xff5a4e, 0xffd23f, 0x3d8bff][i % 3], 0.5, 0.6, 0.05, -14.2 + i * 0.75, 4.8 - Math.sin((i / 8) * Math.PI) * 0.7, -10.4);
+    f.rotation.z = Math.PI / 4;
+    flags.push(f);
+  }
+  k.anims.push((_, t) => flags.forEach((f, i) => (f.rotation.x = Math.sin(t * 2.5 + i) * 0.4)));
+  // a camel strolling along the wall
+  const camel = new THREE.Group();
+  const tan = 0xc8955a;
+  k.box(tan, 2.2, 1, 0.9, 0, 2.2, 0, camel);
+  k.box(tan, 0.9, 0.7, 0.8, 0, 2.9, 0, camel);
+  k.box(tan, 0.4, 1.4, 0.4, 1.2, 2.8, 0, camel).rotation.z = -0.4;
+  k.box(tan, 0.8, 0.45, 0.45, 1.6, 3.5, 0, camel);
+  const legs: THREE.Mesh[] = [];
+  for (const [x, z] of [[-0.8, 0.3], [-0.8, -0.3], [0.8, 0.3], [0.8, -0.3]] as const) legs.push(k.box(0xb5844a, 0.25, 1.7, 0.25, x, 0.85, z, camel));
+  k.g.add(camel);
+  k.anims.push((_, t) => {
+    const u = (t * 0.035) % 1;
+    camel.position.set(-34 + u * 68, 0, -24);
+    legs.forEach((l, i) => (l.rotation.z = Math.sin(t * 4 + (i % 2) * Math.PI) * 0.3));
+  });
+  // vultures circling high up
+  for (let i = 0; i < 3; i++) {
+    const v = new THREE.Group();
+    k.box(0x3a2a20, 2, 0.1, 0.5, 0, 0, 0, v);
+    k.box(0x3a2a20, 0.4, 0.3, 0.9, 0, 0, 0, v);
+    k.g.add(v);
+    k.anims.push((_, t) => {
+      const a = t * 0.2 + i * 2.1;
+      v.position.set(Math.cos(a) * 14, 20 + i * 1.5, -30 + Math.sin(a) * 8);
+      v.rotation.set(0, -a, Math.sin(t + i) * 0.2);
+    });
+  }
   k.particles('dust', 140, [0xf5deb0, 0xe9c891, 0xfff1d0], 0.12, WIDE);
   return k.build('sandsturm', 0x8fcdf2, ['#d6a356', '#c79446'], [34, 95]);
 }
@@ -386,6 +454,39 @@ function frost(): Backdrop {
   k.cyl(0xffffff, 0.8, 1.4, 8, 0.7, -6);
   k.cyl(0xffffff, 0.55, 1, 8, 1.9, -6);
   k.box(0xff8a1f, 0.12, 0.12, 0.6, 8, 2, -5.5);
+  // snowy mountains on the horizon
+  for (const [x, r, h] of [[-34, 14, 22], [-10, 18, 28], [18, 15, 24], [40, 12, 18]] as const) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), k.mat(0x8fa6c4));
+    m.position.set(x, h / 2 - 1, -60);
+    k.g.add(m);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.42, h * 0.42, 5), k.mat(0xffffff));
+    cap.position.set(x, h - 1 - h * 0.21 + 0.05, -60);
+    k.g.add(cap);
+  }
+  // log cabin with a smoking chimney and a warm window
+  k.box(0x8a5a30, 6, 3.4, 4.5, 13, 1.7, -19);
+  const roof = k.box(0xffffff, 4.6, 4.6, 5, 13, 3.6, -19);
+  roof.rotation.z = Math.PI / 4;
+  roof.scale.set(4.4, 4.4, 5);
+  k.box(0x5b3a1e, 0.9, 2.6, 0.9, 14.8, 5.4, -19);
+  k.box(0xffc85a, 1.2, 1, 0.1, 11.6, 1.9, -16.7, k.g, true);
+  k.box(0xffc85a, 1.2, 1, 0.1, 14.4, 1.9, -16.7, k.g, true);
+  const smoke: THREE.Mesh[] = [];
+  const smokeMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f0, transparent: true, opacity: 0.6, depthWrite: false });
+  for (let i = 0; i < 6; i++) {
+    const p = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), smokeMat);
+    k.g.add(p);
+    smoke.push(p);
+  }
+  k.anims.push((_, t) => smoke.forEach((p, i) => {
+    const u = (t * 0.25 + i / smoke.length) % 1;
+    p.position.set(14.8 + u * 2.5 + Math.sin(t + i) * 0.3, 6.8 + u * 6, -19);
+    p.scale.setScalar(0.5 + u * 1.6);
+  }));
+  // sled with a red seat
+  k.box(0xc0392b, 1.8, 0.35, 0.9, -7, 0.45, -7);
+  k.box(0x5b3a1e, 2.2, 0.12, 0.12, -7, 0.18, -6.6);
+  k.box(0x5b3a1e, 2.2, 0.12, 0.12, -7, 0.18, -7.4);
   k.particles('snow', 320, [0xffffff, 0xeaf4ff], 0.12, WIDE);
   return k.build('frost', 0xa9cbeb, ['#bccfe8', '#a9c0de'], [28, 85]);
 }
@@ -420,6 +521,30 @@ function temple(): Backdrop {
   for (const [x, z] of [[-7, -6], [6.5, -5], [14, -4]] as const) k.model('bush:large', 1.6, x, z);
   // broken columns
   for (const [x, h] of [[-6, 3], [5.5, 2]] as const) k.box(0xb8c2a0, 0.9, h, 0.9, x, h / 2, -12);
+  // green jungle mountains behind the pyramid
+  for (const [x, r, h] of [[-36, 16, 20], [-6, 20, 26], [28, 17, 22]] as const) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), k.mat(0x3f8a4a));
+    m.position.set(x, h / 2 - 1, -58);
+    k.g.add(m);
+  }
+  // parrots flying loops
+  ([0xff4d4d, 0x3d8bff, 0xffd23f] as const).forEach((c, i) => {
+    const bird = new THREE.Group();
+    k.box(c, 0.5, 0.4, 1, 0, 0, 0, bird);
+    const wl = k.box(c, 1.2, 0.08, 0.5, -0.7, 0, 0, bird);
+    const wr = k.box(c, 1.2, 0.08, 0.5, 0.7, 0, 0, bird);
+    k.box(0xffd23f, 0.2, 0.2, 0.3, 0, 0, 0.6, bird);
+    k.g.add(bird);
+    k.anims.push((_, t) => {
+      const a = t * 0.4 + i * 2;
+      bird.position.set(Math.cos(a) * 12, 10 + Math.sin(t * 1.3 + i) * 1.5, -18 + Math.sin(a) * 6);
+      bird.rotation.y = -a;
+      wl.rotation.z = Math.sin(t * 10 + i) * 0.6;
+      wr.rotation.z = -Math.sin(t * 10 + i) * 0.6;
+    });
+  });
+  // hanging vines on the cliff
+  for (let i = 0; i < 5; i++) k.box(0x2f8a3a, 0.15, rnd(3, 6), 0.15, -21 + i * 1.4, 12 - rnd(1.5, 3), -16.9);
   k.particles('fireflies', 40, [0xd8ff6a, 0xfff07a], 0.12, { x: [-18, 18], y: [0.5, 6], z: [-18, 0] });
   k.particles('leaves', 30, [0x3fae49, 0x6cc24a], 0.35, WIDE);
   return k.build('tempel', 0x96d2ae, ['#6faa4a', '#609a3e'], [32, 90]);
