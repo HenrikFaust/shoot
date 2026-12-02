@@ -38,6 +38,7 @@ export class Hud {
   private streakEl = $('streak');
   private streakT = 0;
   private superBtn = $('superBtn');
+  private grenadeBtn = $('grenadeBtn');
   private scorebar = $('scorebar');
   private floats: Floater[] = [];
   private last: Record<string, string> = {};
@@ -114,6 +115,13 @@ export class Hud {
     this.superBtn.querySelector('small')!.textContent = charge >= 1 ? name : `${pct}%`;
   }
 
+  setGrenades(n: number): void {
+    if (this.last.gren === String(n)) return;
+    this.last.gren = String(n);
+    this.grenadeBtn.querySelector('b')!.textContent = String(n);
+    this.grenadeBtn.classList.toggle('empty', n === 0);
+  }
+
   showMinimap(on: boolean): void {
     this.minimapCanvas.classList.toggle('hidden', !on);
     document.body.classList.toggle('has-minimap', on);
@@ -160,7 +168,7 @@ export class Hud {
 
   /** reload < 0 means not reloading, otherwise progress 0..1 */
   setAmmo(ammo: number, mag: number, reload: number): void {
-    this.text(this.ammo, 'ammo', reload >= 0 ? 'Lädt…' : `${ammo} / ${mag}`);
+    this.text(this.ammo, 'ammo', reload >= 0 ? 'Reloading…' : `${ammo} / ${mag}`);
     this.ammo.classList.toggle('empty', ammo === 0 || reload >= 0);
     this.reloadBar.style.width = reload >= 0 ? `${reload * 100}%` : '0%';
   }

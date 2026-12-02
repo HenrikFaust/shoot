@@ -19,6 +19,7 @@ export class Input {
   private keys = new Set<string>();
   private reloadQueued = false;
   private superQueued = false;
+  private grenadeQueued = false;
   private tapFireQueued = false;
   private lastTouch = 0;
   private ids: Record<Side, number | null> = { move: null, aim: null };
@@ -36,6 +37,7 @@ export class Input {
       this.keys.add(e.code);
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyE' || e.code === 'KeyQ' || e.code === 'Space') this.superQueued = true;
+      if (e.code === 'KeyG' || e.code === 'KeyF') this.grenadeQueued = true;
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -159,6 +161,17 @@ export class Input {
     const r = this.reloadQueued;
     this.reloadQueued = false;
     return r;
+  }
+
+  consumeGrenade(): boolean {
+    const r = this.grenadeQueued;
+    this.grenadeQueued = false;
+    return r;
+  }
+
+  bindGrenadeButton(el: HTMLElement): void {
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.grenadeQueued = true; }, { passive: false });
+    el.addEventListener('click', () => (this.grenadeQueued = true));
   }
 
   consumeSuper(): boolean {

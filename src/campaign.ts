@@ -16,58 +16,58 @@ export interface Mission {
 
 export const CAMPAIGN_TITLE = 'Operation Blockfall';
 export const CAMPAIGN_INTRO =
-  'Die Rote Ziegel-Bande hat die Insel Blockhaven überrannt. Du bist ein Rekrut des Blauen Teams – mit nichts als einer Pistole. Hol dir die Insel zurück.';
+  'The Red Brick Gang has overrun the island of Blockhaven. You are a Blue Team recruit with nothing but a pistol. Take the island back.';
 
 const P = ['pistol'], PS = ['pistol', 'smg'], MIX = ['smg', 'rifle', 'pistol', 'shotgun'], HARD = ['rifle', 'shotgun', 'smg', 'sniper'];
 
 export const MISSIONS: Mission[] = [
   {
-    id: 'm1', name: 'Landung', map: 'sandsturm', difficulty: 'easy', par: 150, reward: 100,
-    story: 'Dein Funkgerät ist beim Absprung zerbrochen. Sammle die Einzelteile ein und melde dich am Treffpunkt.',
+    id: 'm1', name: 'Landing', map: 'sandsturm', difficulty: 'easy', par: 150, reward: 100,
+    story: 'Your radio broke during the drop. Collect the parts and report to the rendezvous.',
     spec: { guards: 4, guardWeapons: P, moneyPickups: 6, healthPacks: 2, lives: 3,
-      objectives: [{ type: 'collect', count: 3, label: 'Sammle 3 Funkteile' }, { type: 'reach', label: 'Erreiche den Treffpunkt' }] },
+      objectives: [{ type: 'collect', count: 3, label: 'Collect 3 radio parts' }, { type: 'reach', label: 'Reach the rendezvous' }] },
   },
   {
-    id: 'm2', name: 'Aufräumen', map: 'sandsturm', difficulty: 'easy', par: 170, reward: 150,
-    story: 'Ziegel-Wachen haben das Dorf besetzt. Vertreibe sie alle.',
+    id: 'm2', name: 'Clean Sweep', map: 'sandsturm', difficulty: 'easy', par: 170, reward: 150,
+    story: 'Brick guards have taken the village. Drive them all out.',
     spec: { guards: 7, guardWeapons: PS, moneyPickups: 6, healthPacks: 2, lives: 3,
-      objectives: [{ type: 'eliminate', label: 'Schalte alle Wachen aus' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'eliminate', label: 'Take out all guards' }, { type: 'reach', label: 'Get to extraction' }] },
   },
   {
-    id: 'm3', name: 'Schmuggelware', map: 'hafen', difficulty: 'easy', par: 200, reward: 200,
-    story: 'Im Hafen werden Waffen geschmuggelt. Sichere die Beweise zwischen den Containern.',
+    id: 'm3', name: 'Contraband', map: 'hafen', difficulty: 'easy', par: 200, reward: 200,
+    story: 'Weapons are being smuggled through the harbour. Secure the evidence between the containers.',
     spec: { guards: 7, guardWeapons: PS, moneyPickups: 8, healthPacks: 2, lives: 3,
-      objectives: [{ type: 'collect', count: 4, label: 'Sichere 4 Beweise' }, { type: 'reach', label: 'Zum Boot' }] },
+      objectives: [{ type: 'collect', count: 4, label: 'Secure 4 pieces of evidence' }, { type: 'reach', label: 'Get to the boat' }] },
   },
   {
-    id: 'm4', name: 'Hafen halten', map: 'hafen', difficulty: 'normal', par: 210, reward: 250,
-    story: 'Verstärkung ist unterwegs. Halte den Hafen, bis sie da ist.',
+    id: 'm4', name: 'Hold the Harbour', map: 'hafen', difficulty: 'normal', par: 210, reward: 250,
+    story: 'Reinforcements are on the way. Hold the harbour until they arrive.',
     spec: { guards: 3, guardWeapons: MIX, waves: { every: 14, size: 3 }, moneyPickups: 6, healthPacks: 3, lives: 3,
-      objectives: [{ type: 'eliminate', label: 'Säubere den Hafen' }, { type: 'survive', seconds: 75, label: 'Überlebe die Angriffswellen' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'eliminate', label: 'Clear the harbour' }, { type: 'survive', seconds: 75, label: 'Survive the attack waves' }, { type: 'reach', label: 'Get to extraction' }] },
   },
   {
-    id: 'm5', name: 'Die Akte', map: 'altstadt', difficulty: 'normal', par: 220, reward: 300,
-    story: 'Irgendwo in der Altstadt liegen die Pläne der Bande. Finde alle Akten.',
+    id: 'm5', name: 'The Files', map: 'altstadt', difficulty: 'normal', par: 220, reward: 300,
+    story: 'The gang\'s plans are hidden somewhere in the old town. Find every file.',
     spec: { guards: 9, guardWeapons: MIX, moneyPickups: 8, healthPacks: 3, lives: 3,
-      objectives: [{ type: 'collect', count: 5, label: 'Finde 5 Akten' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'collect', count: 5, label: 'Find 5 files' }, { type: 'reach', label: 'Get to extraction' }] },
   },
   {
-    id: 'm6', name: 'Gegenschlag', map: 'altstadt', difficulty: 'hard', par: 220, reward: 350,
-    story: 'Die Akten verraten ihr Lager. Zeit für einen Gegenschlag.',
+    id: 'm6', name: 'Counterstrike', map: 'altstadt', difficulty: 'hard', par: 220, reward: 350,
+    story: 'The files reveal their camp. Time to strike back.',
     spec: { guards: 10, guardWeapons: HARD, moneyPickups: 8, healthPacks: 3, lives: 3,
-      objectives: [{ type: 'eliminate', label: 'Schalte das Lager aus' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'eliminate', label: 'Take out the camp' }, { type: 'reach', label: 'Get to extraction' }] },
   },
   {
-    id: 'm7', name: 'Belagerung', map: 'sandsturm', difficulty: 'hard', par: 240, reward: 400,
-    story: 'Die Bande schlägt mit allem zurück, was sie hat. Halte durch.',
+    id: 'm7', name: 'Siege', map: 'sandsturm', difficulty: 'hard', par: 240, reward: 400,
+    story: 'The gang hits back with everything they have. Hold on.',
     spec: { guards: 2, guardWeapons: HARD, waves: { every: 13, size: 4 }, moneyPickups: 6, healthPacks: 4, lives: 3,
-      objectives: [{ type: 'survive', seconds: 100, label: 'Überlebe die Belagerung' }, { type: 'eliminate', label: 'Erledige die letzten Angreifer' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'survive', seconds: 100, label: 'Survive the siege' }, { type: 'eliminate', label: 'Finish the last attackers' }, { type: 'reach', label: 'Get to extraction' }] },
   },
   {
-    id: 'm8', name: 'Klotzkopf', map: 'hafen', difficulty: 'hard', par: 260, reward: 600,
-    story: 'Der Anführer der Bande versteckt sich am Hafen. Beende es.',
+    id: 'm8', name: 'Blockhead', map: 'hafen', difficulty: 'hard', par: 260, reward: 600,
+    story: 'The gang leader is hiding at the harbour. End this.',
     spec: { guards: 6, guardWeapons: HARD, boss: { hp: 900, weapon: 'rifle' }, moneyPickups: 8, healthPacks: 4, lives: 3,
-      objectives: [{ type: 'boss', label: 'Besiege Boss Klotzkopf' }, { type: 'reach', label: 'Zum Abholpunkt' }] },
+      objectives: [{ type: 'boss', label: 'Defeat Boss Blockhead' }, { type: 'reach', label: 'Get to extraction' }] },
   },
 ];
 
@@ -87,7 +87,7 @@ export function missionUnlocked(c: CampaignSave, index: number): boolean {
 
 export function starTexts(m: Mission): string[] {
   const t = Math.floor(m.par / 60) + ':' + String(m.par % 60).padStart(2, '0');
-  return ['Mission erfüllen', `Schneller als ${t}`, 'Alles Geld einsammeln'];
+  return ['Complete the mission', `Faster than ${t}`, 'Collect all the cash'];
 }
 
 export interface MissionOutcome {

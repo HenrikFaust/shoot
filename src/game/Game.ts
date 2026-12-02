@@ -46,8 +46,8 @@ export interface GameSettings {
   vibrate?: boolean;
 }
 
-const STREAK_NAMES: Record<number, string> = { 3: 'KILL-SERIE', 5: 'NICHT ZU STOPPEN', 8: 'UNAUFHALTSAM', 12: 'LEGENDÄR' };
-const MULTI_NAMES = ['', '', 'DOPPEL-KILL', 'DREIFACH-KILL', 'VIERFACH-KILL', 'MEGA-KILL'];
+const STREAK_NAMES: Record<number, string> = { 3: 'KILLING SPREE', 5: 'UNSTOPPABLE', 8: 'RAMPAGE', 12: 'LEGENDARY' };
+const MULTI_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'MEGA KILL'];
 
 export interface MatchResult {
   winner: -1 | 0 | 1;
@@ -62,11 +62,11 @@ export interface MatchResult {
 
 const BASE_SPEED = 7;
 const TEAM_SIZE = 3;
-const RESPAWN_TIME = 3;
+const RESPAWN_TIME = 5;
 export const MONEY_PER_KILL = 10;
 const BOT_NAMES = [
-  'Blocki', 'Pixel', 'Klotz', 'Voxel', 'Brick', 'Byte', 'Kiesel', 'Ziegel', 'Zappi', 'Cubo',
-  'Noob42', 'Tetra', 'Bolzen', 'Krümel', 'Turbo', 'Wumms', 'Kante', 'Quader',
+  'Blocky', 'Pixel', 'Clunk', 'Voxel', 'Brick', 'Byte', 'Pebble', 'Rusty', 'Zappy', 'Cubo',
+  'Noob42', 'Tetra', 'Bolt', 'Nugget', 'Turbo', 'Boomer', 'Chunk', 'Cuboid',
 ];
 
 interface Projectile {
@@ -126,6 +126,7 @@ export class Game {
   private campaign: boolean;
   private envHurtAt = 0;
   private stepT = 0;
+  private aimPoint = new THREE.Vector3();
   private settings: GameSettings = { shake: true, damageNumbers: true, minimap: true, shadows: true };
   private sun!: THREE.DirectionalLight;
   private minimap: Minimap | null = null;
@@ -173,7 +174,7 @@ export class Game {
         // every bot gets its own weapon, drawn from what suits the mode
         const pool = this.mode.botWeapons ?? WEAPONS.map((w) => w.id);
         const def = isPlayer ? weaponById(opts.weapon) : weaponById(pool[(i + team * 2) % pool.length]);
-        const a = new Actor(isPlayer ? 'Du' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1, isPlayer ? opts.look : undefined);
+        const a = new Actor(isPlayer ? 'You' : names.pop()!, team as 0 | 1, isPlayer, def, isPlayer ? opts.weaponLevel ?? 1 : 1, isPlayer ? opts.look : undefined);
         if (isPlayer) {
           a.maxHp = opts.maxHp ?? 100;
           a.speedMul = opts.speedMul ?? 1;
@@ -189,6 +190,7 @@ export class Game {
     this.mode.init(this);
     this.placeHealthPacks(this.mode.healthPairs);
     this.placeArmor(this.mode.armorPairs ?? 0);
+    if (this.mode.healthPairs > 0) this.placeExtras();
 
     this.playerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 0.95, 32),
@@ -295,6 +297,7 @@ export class Game {
     p.wantFire = false;
     if (inp.consumeReload()) p.wantReload = true;
     if (inp.consumeSuper() && p.alive) p.wantSuper = true;
+    if (inp.consumeGrenade() && p.alive) p.wantGrenade = true;
     if (!p.alive || this.endTimer >= 0) {
       p.move.set(0, 0);
       inp.consumeTapFire();
@@ -313,6 +316,7 @@ export class Game {
       this.raycaster.setFromCamera(inp.mouseNdc(this.v2), this.camera);
       if (this.raycaster.ray.intersectPlane(this.aimPlane, this.v3)) {
         p.facing = Math.atan2(this.v3.x - p.pos.x, this.v3.z - p.pos.z);
+        this.aimPoint.set(this.v3.x, 0, this.v3.z);
       }
       p.wantFire = inp.mouseDown;
     }
@@ -411,6 +415,17 @@ export class Game {
       a.wantSuper = false;
       if (a.superCharge >= 1) this.useSuper(a, now);
     }
+    if (a.wantGrenade) {
+      a.wantGrenade = false;
+      if (a.grenades > 0) this.throwGrenade(a);
+    }
+    if (a.shieldMesh) {
+      const on = now < a.shieldUntil && a.shieldHp > 0;
+      a.shieldMesh.visible = on && a.alive;
+      a.shieldMesh.position.set(a.pos.x, 1.5, a.pos.z);
+      a.shieldMesh.scale.setScalar(1 + Math.sin(now * 6) * 0.03);
+      (a.shieldMesh.material as THREE.MeshBasicMaterial).opacity = on && a.shieldUntil - now < 1.5 ? 0.15 + 0.15 * Math.sin(now * 20) : 0.3;
+    }
     const target = a.jumpCooldown <= 0 ? this.map.jumpAt(a.pos.x, a.pos.z) : null;
     if (target) {
       a.jump = { from: a.pos.clone(), to: target.clone(), t: 0, dur: 0.75 };
@@ -480,6 +495,8 @@ export class Game {
     a.vel.set(0, 0, 0);
     a.hp = a.maxHp;
     a.armor = 0;
+    a.shieldUntil = 0;
+    a.grenades = Math.min(a.grenades, 1);
     a.alive = true;
     a.invulnUntil = initial ? 0 : this.time + 1.5;
     a.weapon.refill();
@@ -748,7 +765,7 @@ export class Game {
     this.multiAt = this.time;
     const text = this.multi >= 2 ? MULTI_NAMES[Math.min(this.multi, 5)] : STREAK_NAMES[this.streak];
     if (!text) return;
-    const sub = this.multi >= 2 ? `${this.streak} Kills in Folge` : `${this.streak} Kills ohne zu sterben`;
+    const sub = this.multi >= 2 ? `${this.streak} kills in a row` : `${this.streak} kills without dying`;
     this.hud.streak(text, sub);
     this.sfx.streak(Math.min(this.multi >= 2 ? this.multi : 2, 5));
   }
@@ -811,6 +828,48 @@ export class Game {
     }
   }
 
+  /** One mirrored pair of grenades and one of shields. */
+  private placeExtras(): void {
+    const W = this.map.worldW;
+    for (const [kind, respawn] of [['grenade', 22], ['shield', 35]] as const) {
+      const p = this.map.randomOpen((v) => v.x > W * 0.22 && v.x < W * 0.45 && this.pickups.every((q) => q.pos.distanceTo(v) > 6));
+      this.addPickup(kind, p, respawn, 0);
+      this.addPickup(kind, new THREE.Vector3(W - p.x, 0, p.z), respawn, 0);
+    }
+  }
+
+  giveShield(a: Actor): void {
+    a.shieldUntil = this.time + 6;
+    a.shieldHp = 150;
+    if (!a.shieldMesh) {
+      a.shieldMesh = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.45, 2),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7ff0ff).multiplyScalar(1.3), transparent: true, opacity: 0.3, depthWrite: false }),
+      );
+      this.scene.add(a.shieldMesh);
+    }
+    this.vfx.sparkleRing(a.pos, 0x7ff0ff);
+  }
+
+  /** Lob a grenade at the aim point (mouse), the nearest enemy, or straight ahead. */
+  throwGrenade(a: Actor): void {
+    a.grenades--;
+    let to: THREE.Vector3;
+    if (a.isPlayer && this.input.mouseActive && !this.input.isTouch) {
+      to = this.aimPoint.clone();
+      const d = to.distanceTo(a.pos);
+      if (d > 13) to.sub(a.pos).multiplyScalar(13 / d).add(a.pos);
+    } else {
+      const t = this.nearestVisibleEnemy(a, 14);
+      to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + Math.sin(a.facing) * 9, 0, a.pos.z + Math.cos(a.facing) * 9);
+    }
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), toon({ color: 0x4a5a2a }));
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a });
+    if (a.isPlayer) this.sfx.reload();
+  }
+
   private placeArmor(pairs: number): void {
     const W = this.map.worldW;
     for (let i = 0; i < pairs; i++) {
@@ -844,7 +903,21 @@ export class Game {
       animatePickup(p, this.time);
       for (const a of this.actors) {
         if (!a.alive || Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > 1.1) continue;
-        if (p.kind === 'armor') {
+        if (p.kind === 'grenade') {
+          if (a.grenades >= 3) continue;
+          a.grenades = Math.min(3, a.grenades + 2);
+          if (a.isPlayer) {
+            this.hud.popup(a.pos, '+2 💣');
+            this.sfx.pickup('intel');
+          }
+        } else if (p.kind === 'shield') {
+          if (this.time < a.shieldUntil) continue;
+          this.giveShield(a);
+          if (a.isPlayer) {
+            this.hud.popup(a.pos, 'SHIELD');
+            this.sfx.pickup('health');
+          }
+        } else if (p.kind === 'armor') {
           if (a.armor >= 50) continue;
           a.armor = 50;
           if (a.isPlayer) {
@@ -917,7 +990,14 @@ export class Game {
 
   private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number, crit = false): void {
     if (!v.alive || this.time < v.invulnUntil) return;
-    // the vest soaks damage first
+    // an active shield bubble eats damage first, then the vest
+    if (this.time < v.shieldUntil && v.shieldHp > 0) {
+      const s = Math.min(v.shieldHp, amount);
+      v.shieldHp -= s;
+      amount -= s;
+      this.fx.sparks(v.pos.x, 1.5, v.pos.z, 0x7ff0ff, 4);
+      if (amount <= 0) return;
+    }
     const soak = Math.min(v.armor, amount);
     v.armor -= soak;
     v.hp -= amount - soak;
@@ -975,20 +1055,20 @@ export class Game {
     const w = this.mode.winner();
     if (this.mode.name === 'Mission') {
       if (w === 0) {
-        this.hud.banner('MISSION ERFÜLLT', 'Gute Arbeit, Soldat!', 3);
+        this.hud.banner('MISSION COMPLETE', 'Good work, soldier!', 3);
         this.sfx.win();
       } else {
-        this.hud.banner('MISSION GESCHEITERT', 'Keine Leben mehr', 3);
+        this.hud.banner('MISSION FAILED', 'No lives left', 3);
         this.sfx.lose();
       }
     } else if (w === 0) {
-      this.hud.banner('SIEG!', 'Dein Team hat gewonnen', 3);
+      this.hud.banner('VICTORY!', 'Your team won', 3);
       this.sfx.win();
     } else if (w === 1) {
-      this.hud.banner('NIEDERLAGE', 'Das rote Team war stärker', 3);
+      this.hud.banner('DEFEAT', 'The red team was stronger', 3);
       this.sfx.lose();
     } else {
-      this.hud.banner('UNENTSCHIEDEN', 'Zeit ist abgelaufen', 3);
+      this.hud.banner('DRAW', 'Time is up', 3);
     }
   }
 
@@ -1015,10 +1095,11 @@ export class Game {
     this.hud.setHp(p.hp, p.maxHp);
     this.hud.setArmor(p.armor);
     this.hud.setSuper(p.superCharge, w.def.superName);
+    this.hud.setGrenades(p.grenades);
     this.hud.setAmmo(w.ammo, w.mag, w.isReloading() ? w.reloadProgress(now) : -1);
     if (!p.alive && this.endTimer < 0) {
       const back = this.mode.canRespawn(this, p);
-      this.hud.status('Ausgeschaltet', back ? `Zurück in ${Math.max(1, Math.ceil(p.respawnAt - now))}…` : 'Du schaust deinem Team zu');
+      this.hud.status('Eliminated', back ? `Back in ${Math.max(1, Math.ceil(p.respawnAt - now))}…` : 'Spectating your team');
     } else {
       this.hud.status('', '');
     }

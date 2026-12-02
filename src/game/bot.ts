@@ -18,9 +18,9 @@ export interface Difficulty {
 }
 
 export const DIFFICULTIES: Difficulty[] = [
-  { id: 'easy', name: 'Leicht', reaction: 0.75, aimError: 0.22, turnSpeed: 4, speedMul: 0.82, sight: 20, lead: 0 },
+  { id: 'easy', name: 'Easy', reaction: 0.75, aimError: 0.22, turnSpeed: 4, speedMul: 0.82, sight: 20, lead: 0 },
   { id: 'normal', name: 'Normal', reaction: 0.45, aimError: 0.12, turnSpeed: 7, speedMul: 0.92, sight: 24, lead: 0.4 },
-  { id: 'hard', name: 'Schwer', reaction: 0.28, aimError: 0.065, turnSpeed: 11, speedMul: 1, sight: 28, lead: 0.8 },
+  { id: 'hard', name: 'Hard', reaction: 0.28, aimError: 0.065, turnSpeed: 11, speedMul: 1, sight: 28, lead: 0.8 },
   { id: 'elite', name: 'Elite', reaction: 0.16, aimError: 0.035, turnSpeed: 16, speedMul: 1.05, sight: 32, lead: 1 },
 ];
 
@@ -134,6 +134,7 @@ export class BotBrain {
       a.facing = turnToward(a.facing, want, d.turnSpeed * dt);
       const aligned = Math.abs(angleDiff(a.facing, want)) < 0.2;
       a.wantFire = aligned && now - this.seenAt > d.reaction && bestD < w.def.range * 0.9;
+      if (a.grenades > 0 && bestD > 6 && bestD < 13 && Math.random() < dt * 0.4) a.wantGrenade = true;
       if (a.superCharge >= 1 && aligned && bestD < Math.min(w.def.range * 0.8, w.def.super === 'dash' ? 8 : 16)) a.wantSuper = true;
 
       const ux = (best.pos.x - a.pos.x) / bestD;

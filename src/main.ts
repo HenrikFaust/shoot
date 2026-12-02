@@ -38,6 +38,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const input = new Input($('touch'), $('stickL'), $('stickR'), $('reloadBtn'));
 input.bindSuperButton($('superBtn'));
+input.bindGrenadeButton($('grenadeBtn'));
 const postfx = new PostFX(renderer);
 const hud = new Hud();
 const sfx = new Sfx();
@@ -176,11 +177,11 @@ function renderPlay() {
   const q = save.quick;
   const list = $('playModes');
   list.innerHTML = '';
-  $('playSoon').textContent = `Bald: ${MODES.filter((m) => !m.ready).map((m) => m.name).join(' · ')}`;
+  $('playSoon').textContent = `Coming soon: ${MODES.filter((m) => !m.ready).map((m) => m.name).join(' · ')}`;
   for (const m of MODES.filter((x) => x.ready)) {
     const b = document.createElement('button');
     b.className = 'row-item' + (q.mode === m.id ? ' selected' : '');
-    b.innerHTML = `<span class="ri-icon" style="background:${MODE_COLORS[m.id]}">${modeArt(m.id, 26)}</span><span class="ri-name">${esc(m.name)}</span>${m.ready ? '' : '<span class="ri-tag">Bald</span>'}`;
+    b.innerHTML = `<span class="ri-icon" style="background:${MODE_COLORS[m.id]}">${modeArt(m.id, 26)}</span><span class="ri-name">${esc(m.name)}</span>${m.ready ? '' : '<span class="ri-tag">Soon</span>'}`;
     if (m.ready) b.onclick = () => { sfx.select(); q.mode = m.id; persist(); renderPlay(); };
     list.appendChild(b);
   }
@@ -227,19 +228,19 @@ function renderCampaign() {
     const unlocked = missionUnlocked(camp, i);
     const b = document.createElement('button');
     b.className = 'row-item mission-row' + (i === briefMission ? ' selected' : '') + (unlocked ? '' : ' soon');
-    b.innerHTML = `<span class="ri-no">${String(i + 1).padStart(2, '0')}</span><span class="ri-name">${unlocked ? esc(m.name) : 'Gesperrt'}</span><span class="ri-stars">${stars(camp.stars[m.id] ?? 0)}</span>`;
+    b.innerHTML = `<span class="ri-no">${String(i + 1).padStart(2, '0')}</span><span class="ri-name">${unlocked ? esc(m.name) : 'Locked'}</span><span class="ri-stars">${stars(camp.stars[m.id] ?? 0)}</span>`;
     if (unlocked) b.onclick = () => { sfx.select(); briefMission = i; renderCampaign(); };
     list.appendChild(b);
   });
 
   const m = MISSIONS[briefMission];
   const got = camp.stars[m.id] ?? 0;
-  $('briefNo').textContent = `Mission ${briefMission + 1} von ${MISSIONS.length}`;
+  $('briefNo').textContent = `Mission ${briefMission + 1} of ${MISSIONS.length}`;
   $('campTitle').title = CAMPAIGN_INTRO;
   $('briefName').textContent = m.name;
   $('briefStory').textContent = m.story;
-  $('briefFacts').innerHTML = [mapById(m.map).name, `Gegner ${DIFFICULTIES.find((d) => d.id === m.difficulty)!.name}`,
-    `${m.spec.lives} Leben`, `${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
+  $('briefFacts').innerHTML = [mapById(m.map).name, `Enemies: ${DIFFICULTIES.find((d) => d.id === m.difficulty)!.name}`,
+    `${m.spec.lives} lives`, `${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
   $('briefObjectives').innerHTML = m.spec.objectives.map((o) => `<li>${esc(o.label)}</li>`).join('');
   $('briefTasks').innerHTML = starTexts(m).map((t, k) => `<li class="${k < got ? 'done' : ''}">${esc(t)}</li>`).join('');
   $('briefWeapon').textContent = `${weaponById(camp.equipped).name} · Lv ${camp.weapons[camp.equipped]}`;
@@ -247,8 +248,8 @@ function renderCampaign() {
   const ups = $('upgrades');
   ups.innerHTML = '';
   const rows: { key: 'hpLvl' | 'speedLvl'; name: string; desc: string }[] = [
-    { key: 'hpLvl', name: 'Leben', desc: `+${HP_PER_LEVEL} pro Stufe` },
-    { key: 'speedLvl', name: 'Tempo', desc: `+${Math.round(SPEED_PER_LEVEL * 100)} % pro Stufe` },
+    { key: 'hpLvl', name: 'Health', desc: `+${HP_PER_LEVEL} per level` },
+    { key: 'speedLvl', name: 'Speed', desc: `+${Math.round(SPEED_PER_LEVEL * 100)}% per level` },
   ];
   for (const r of rows) {
     const lvl = camp[r.key];
@@ -293,12 +294,12 @@ $('briefStart').addEventListener('click', () => {
 // ---------------------------------------------------------------- weapons tab
 
 function renderArmory() {
-  seg($('armoryCtx'), [{ id: 'quick', label: 'Schnelles Spiel' }, { id: 'campaign', label: 'Kampagne' }], armoryCtx, (id) => {
+  seg($('armoryCtx'), [{ id: 'quick', label: 'Quick play' }, { id: 'campaign', label: 'Campaign' }], armoryCtx, (id) => {
     armoryCtx = id as 'quick' | 'campaign';
     menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
     renderArmory();
   });
-  $('armoryHint').textContent = armoryCtx === 'quick' ? 'Alle Waffen frei · tippe eine an' : 'Kaufen und verbessern mit Missionsgeld';
+  $('armoryHint').textContent = armoryCtx === 'quick' ? 'All weapons unlocked · tap one' : 'Buy and upgrade with mission cash';
   renderArmoryLabels(true);
 }
 
@@ -306,9 +307,9 @@ function renderArmory() {
 
 type WardCat = 'costume' | 'hat' | 'face' | 'skin' | 'hatColor' | 'accessory' | 'pants';
 const WARD_CATS: { id: WardCat; name: string }[] = [
-  { id: 'costume', name: 'Kostüm' }, { id: 'hat', name: 'Kopf' }, { id: 'face', name: 'Gesicht' },
-  { id: 'skin', name: 'Haut' }, { id: 'hatColor', name: 'Haar & Mütze' }, { id: 'accessory', name: 'Zubehör' },
-  { id: 'pants', name: 'Hose' },
+  { id: 'costume', name: 'Costume' }, { id: 'hat', name: 'Head' }, { id: 'face', name: 'Face' },
+  { id: 'skin', name: 'Skin' }, { id: 'hatColor', name: 'Hair & hat' }, { id: 'accessory', name: 'Extras' },
+  { id: 'pants', name: 'Trousers' },
 ];
 let wardCat: WardCat = 'costume';
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -351,7 +352,7 @@ function renderWardrobe() {
       const b = document.createElement('button');
       b.className = 'sw' + (c === current ? ' selected' : '');
       b.style.background = c === 0 ? 'linear-gradient(135deg, #1e3a8a 50%, #7f1d1d 50%)' : hex(c);
-      b.title = c === 0 ? 'Teamfarbe' : '';
+      b.title = c === 0 ? 'Team colour' : '';
       b.onclick = () => setLook({ [key]: c } as Partial<Look>);
       box.appendChild(b);
     }
@@ -360,12 +361,12 @@ function renderWardrobe() {
   let hint = '';
   switch (wardCat) {
     case 'costume':
-      chip('Kein Kostüm', !L.costume, () => setLook({ costume: null }));
+      chip('No costume', !L.costume, () => setLook({ costume: null }));
       for (const c of COSTUMES) {
         const open = stars >= c.stars;
-        chip(c.name, L.costume === c.id, () => setLook({ costume: c.id }), `<small>${open ? 'frei' : `🔒 ${c.stars} ★`}</small>`, !open);
+        chip(c.name, L.costume === c.id, () => setLook({ costume: c.id }), `<small>${open ? 'unlocked' : `🔒 ${c.stars} ★`}</small>`, !open);
       }
-      hint = 'Kostüme schaltest du mit Sternen aus der Kampagne frei. Die Teamfarbe bleibt als Streifen sichtbar.';
+      hint = 'Costumes unlock with campaign stars. Your team colour stays visible as a stripe.';
       break;
     case 'hat':
       for (const o of HATS) chip(o.name, L.hat === o.id, () => setLook({ hat: o.id }));
@@ -381,14 +382,14 @@ function renderWardrobe() {
       break;
     case 'hatColor':
       swatch(HAIR_COLORS, L.hatColor, 'hatColor');
-      hint = 'Gilt für Haare, Mütze und Stirnband.';
+      hint = 'Applies to hair, beanie and headband.';
       break;
     case 'pants':
       swatch(PANTS_COLORS, L.pants, 'pants');
-      hint = 'Das geteilte Feld nimmt die dunkle Teamfarbe.';
+      hint = 'The split swatch uses your dark team colour.';
       break;
   }
-  if (L.costume && wardCat !== 'costume' && wardCat !== 'hatColor') hint = 'Du trägst gerade ein Kostüm, das Kopf und Gesicht überdeckt. Unter „Kostüm“ kannst du es ablegen.';
+  if (L.costume && wardCat !== 'costume' && wardCat !== 'hatColor') hint = 'You are wearing a costume that covers head and face. Take it off under Costume.';
   $('wardHint').textContent = hint;
 }
 
@@ -465,8 +466,8 @@ function renderArmoryLabels(rebuild = false) {
       el.className = 'plate';
       const lvl = camp.weapons[w.id];
       const sub = armoryCtx === 'quick'
-        ? (save.quick.weapon === w.id ? '✔ ausgewählt' : 'frei')
-        : lvl > 0 ? `Lv ${lvl}${camp.equipped === w.id ? ' · ausgerüstet' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`;
+        ? (save.quick.weapon === w.id ? '✔ selected' : 'unlocked')
+        : lvl > 0 ? `Lv ${lvl}${camp.equipped === w.id ? ' · equipped' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`;
       el.innerHTML = `${esc(w.name)}<small>${sub}</small>`;
       box.appendChild(el);
       labelEls[w.id] = el;
@@ -502,8 +503,8 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 const WEAPON_CLASS: Record<string, string> = {
-  pistol: 'Seitenwaffe', smg: 'Maschinenpistole', rifle: 'Sturmgewehr', shotgun: 'Nahkampf', sniper: 'Präzision',
-  rocket: 'Explosiv', minigun: 'Schwer', crossbow: 'Durchschlag', water: 'Spaß',
+  pistol: 'Sidearm', smg: 'Submachine gun', rifle: 'Assault rifle', shotgun: 'Close range', sniper: 'Precision',
+  rocket: 'Explosive', minigun: 'Heavy', crossbow: 'Piercing', water: 'Fun',
 };
 
 function stepWeapon(dir: number) {
@@ -526,21 +527,21 @@ function renderWeaponPage() {
   const quick = armoryCtx === 'quick';
   const lvl = quick ? 1 : camp.weapons[w.id];
   $('wpName').textContent = w.name;
-  $('wpClass').textContent = WEAPON_CLASS[w.id] ?? 'Waffe';
+  $('wpClass').textContent = WEAPON_CLASS[w.id] ?? 'Weapon';
   document.querySelector<HTMLElement>('.wcard')!.style.setProperty('--wc', `#${(WEAPON_COLORS[w.id] ?? 0x2f6fe4).toString(16).padStart(6, '0')}`);
   const shown = quick ? 0 : lvl;
   $('wpLevels').innerHTML = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < shown ? 'on' : ''}"></i>`).join('');
-  $('wpLvlText').textContent = quick ? 'Schnelles Spiel · frei' : lvl > 0 ? `Level ${lvl}` : `🔒 ${WEAPON_PRICES[w.id]} $`;
+  $('wpLvlText').textContent = quick ? 'Quick play · unlocked' : lvl > 0 ? `Level ${lvl}` : `🔒 ${WEAPON_PRICES[w.id]} $`;
   $('wpDesc').innerHTML = `${esc(w.desc)}<br><b class="super-line">⚡ ${esc(w.superName)}</b> · ${esc(w.superDesc)}`;
   const base = levelStats(w, 1);
   const up = levelStats(w, Math.max(1, lvl));
   const bars: [string, number, number, string][] = [
-    ['Schaden', (base.damage * w.pellets) / 100, (up.damage * w.pellets) / 100, `${Math.round(up.damage * w.pellets)}`],
-    ['Feuerrate', w.fireRate / 12, w.fireRate / 12, `${w.fireRate}/s`],
-    ['Magazin', base.mag / 45, up.mag / 45, `${up.mag}`],
-    ['Nachladen', 1 - base.reload / 3, 1 - up.reload / 3, `${up.reload.toFixed(1)} s`],
-    ['Reichweite', w.range / 55, w.range / 55, `${w.range} m`],
-    ['Beweglichkeit', (w.moveMul - 0.8) / 0.3, (w.moveMul - 0.8) / 0.3, `${Math.round(w.moveMul * 100)} %`],
+    ['Damage', (base.damage * w.pellets) / 100, (up.damage * w.pellets) / 100, `${Math.round(up.damage * w.pellets)}`],
+    ['Fire rate', w.fireRate / 12, w.fireRate / 12, `${w.fireRate}/s`],
+    ['Magazine', base.mag / 45, up.mag / 45, `${up.mag}`],
+    ['Reload', 1 - base.reload / 3, 1 - up.reload / 3, `${up.reload.toFixed(1)} s`],
+    ['Range', w.range / 55, w.range / 55, `${w.range} m`],
+    ['Mobility', (w.moveMul - 0.8) / 0.3, (w.moveMul - 0.8) / 0.3, `${Math.round(w.moveMul * 100)} %`],
   ];
   $('wpStats').innerHTML = bars.map(([n, b, u, v]) => {
     const pb = Math.round(Math.min(1, b) * 100), pu = Math.round(Math.min(1, u) * 100);
@@ -550,12 +551,12 @@ function renderWeaponPage() {
   const box = $('wpCampaign');
   if (quick) {
     const sel = save.quick.weapon === w.id;
-    box.innerHTML = `<b>Schnelles Spiel</b><small>Alle Waffen sind frei, ohne Level.</small>`;
+    box.innerHTML = `<b>Quick play</b><small>All weapons unlocked, no levels.</small>`;
     const b = document.createElement('button');
     b.className = 'btn ok';
     b.style.marginTop = '10px';
     b.style.width = '100%';
-    b.textContent = sel ? '✔ Ausgewählt' : 'Für das Match wählen';
+    b.textContent = sel ? '✔ Selected' : 'Use in matches';
     b.disabled = sel;
     b.onclick = () => {
       save.quick.weapon = w.id;
@@ -566,7 +567,7 @@ function renderWeaponPage() {
     box.appendChild(b);
     return;
   }
-  box.innerHTML = `<b>Kampagne</b><small>Kaufen und verbessern mit Geld aus den Missionen.</small>`;
+  box.innerHTML = `<b>Campaign</b><small>Buy and upgrade with cash from missions.</small>`;
   const row = document.createElement('div');
   row.className = 'row';
   const info = document.createElement('div');
@@ -574,8 +575,8 @@ function renderWeaponPage() {
   action.className = 'btn';
   if (lvl === 0) {
     const price = WEAPON_PRICES[w.id];
-    info.innerHTML = `<small>Noch nicht gekauft</small>`;
-    action.textContent = `Kaufen · ${price} $`;
+    info.innerHTML = `<small>Not owned yet</small>`;
+    action.textContent = `Buy · ${price} $`;
     action.disabled = camp.money < price;
     action.onclick = () => {
       camp.money -= price;
@@ -585,7 +586,7 @@ function renderWeaponPage() {
       renderWeaponPage();
     };
   } else {
-    info.innerHTML = `<small>Level ${lvl} von ${MAX_LEVEL}</small><div class="pips">${
+    info.innerHTML = `<small>Level ${lvl} of ${MAX_LEVEL}</small><div class="pips">${
       Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>`;
     if (lvl >= MAX_LEVEL) {
       action.textContent = 'MAX';
@@ -611,7 +612,7 @@ function renderWeaponPage() {
     equip.className = 'btn ok';
     equip.style.marginTop = '10px';
     equip.style.width = '100%';
-    equip.textContent = isEq ? '✔ Ausgerüstet' : 'Ausrüsten';
+    equip.textContent = isEq ? '✔ Equipped' : 'Equip';
     equip.disabled = isEq;
     equip.onclick = () => {
       camp.equipped = w.id;
@@ -648,13 +649,15 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
 }
 
 const TIPS = [
-  'Büsche verstecken dich, bis du schießt oder jemand direkt neben dir steht.',
-  'Treffer genau in die Mitte sind Volltreffer und machen 50 % mehr Schaden.',
-  'Sprungpads werfen dich quer über die Map. In der Luft kannst du schießen.',
-  'Deine Superfähigkeit lädt sich durch Treffer auf. Auslösen mit E.',
-  'Kisten lassen sich zerschießen und öffnen neue Wege.',
-  'Westen fangen 50 Schaden ab, bevor es an dein Leben geht.',
-  'Raschelnde Büsche verraten, dass sich dort jemand bewegt.',
+  'Bushes hide you until you shoot or someone stands right next to you.',
+  'Dead-centre hits are crits and deal 50% more damage.',
+  'Jump pads launch you across the map. You can shoot mid-air.',
+  'Your super charges as you deal damage. Fire it with E.',
+  'Crates can be shot to pieces to open new paths.',
+  'Vests soak 50 damage before your health takes a hit.',
+  'Rustling bushes give away someone moving inside.',
+  'Pick up grenades and throw them with G.',
+  'A shield bubble blocks all damage for a few seconds.',
 ];
 let introRunning = false;
 
@@ -669,8 +672,8 @@ function playIntro(g: Game, opts: MatchOptions, mission: Mission | null) {
   const names = (team: 0 | 1) => g.actors.filter((a) => a.team === team)
     .map((a) => `<span class="${a.isPlayer ? 'me' : ''}">${esc(a.name)}</span>`).join('');
   $('miBlue').innerHTML = names(0);
-  $('miRed').innerHTML = names(1) || '<span>Rote Ziegel-Bande</span>';
-  $('miTip').textContent = `Tipp: ${TIPS[(Math.random() * TIPS.length) | 0]}`;
+  $('miRed').innerHTML = names(1) || '<span>Red Brick Gang</span>';
+  $('miTip').textContent = `Tip: ${TIPS[(Math.random() * TIPS.length) | 0]}`;
   $('matchIntro').classList.remove('hidden');
   sfx.streak(2);
   const tl = gsap.timeline({
@@ -708,11 +711,11 @@ function onEnd(r: MatchResult) {
       menu.showPodium(podium);
     }, 0);
   }
-  $('endTitle').textContent = r.winner === 0 ? 'SIEG!' : r.winner === 1 ? 'NIEDERLAGE' : 'UNENTSCHIEDEN';
+  $('endTitle').textContent = r.winner === 0 ? 'VICTORY!' : r.winner === 1 ? 'DEFEAT' : 'DRAW';
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
   $('endKillsLabel').textContent = 'Kills';
-  $('endDeathsLabel').textContent = 'Tode';
+  $('endDeathsLabel').textContent = 'Deaths';
   $('endKills').textContent = String(r.kills);
   $('endDeaths').textContent = String(r.deaths);
   document.querySelectorAll<HTMLElement>('.campOnly').forEach((e) => e.classList.toggle('hidden', !mission));
@@ -726,11 +729,11 @@ function onEnd(r: MatchResult) {
     persist();
     $('endStars').innerHTML = o.stars.map((on, i) => `<i class="${on ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</i>`).join('');
     countUp($('endMoney'), o.money);
-    $('endKillsLabel').textContent = 'Zeit';
+    $('endKillsLabel').textContent = 'Time';
     $('endKills').textContent = `${Math.floor(r.time / 60)}:${String(Math.floor(r.time % 60)).padStart(2, '0')}`;
     $('endDeathsLabel').textContent = 'Kills';
     $('endDeaths').textContent = String(r.kills);
-    $('endTitle').textContent = r.winner === 0 ? 'MISSION ERFÜLLT' : 'GESCHEITERT';
+    $('endTitle').textContent = r.winner === 0 ? 'MISSION COMPLETE' : 'MISSION FAILED';
     countUp($('endXp'), o.xp);
     $('levelUp').classList.toggle('hidden', rankInfo(camp.xp).rank === before);
   }

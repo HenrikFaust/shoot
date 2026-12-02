@@ -1091,3 +1091,16 @@ body.touch #superBtn i { display: none; }
 .mi-tip { text-align: center; font-family: 'Rubik', sans-serif; text-transform: none; font-size: 15px; font-weight: 600; opacity: 0.95; }
 .mi-bar { height: 6px; background: rgba(255,255,255,0.25); width: min(420px, 80%); margin: 0 auto; }
 #miBarFill { height: 100%; width: 0; background: #ffd23f; }
+
+#grenadeBtn {
+  position: absolute; right: calc(236px + var(--safe-r)); bottom: calc(20px + var(--safe-b));
+  width: 58px; height: 58px; border-radius: 50%; pointer-events: auto; color: #fff;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  background: rgba(20, 26, 38, 0.82); border: 3px solid rgba(255, 255, 255, 0.7);
+}
+#grenadeBtn span { font-size: 20px; }
+#grenadeBtn b { font-family: var(--display); font-weight: normal; font-size: 18px; }
+#grenadeBtn i { position: absolute; top: -8px; right: -4px; font-style: normal; font-size: 12px; font-weight: 800; background: #fff; color: #18203a; border-radius: 6px; padding: 1px 6px; }
+#grenadeBtn.empty { opacity: 0.4; }
+body.touch #grenadeBtn { right: auto; left: calc(100% - 290px - var(--safe-r)); bottom: auto; top: calc(100% - 110px - var(--safe-b)); }
+body.touch #grenadeBtn i { display: none; }

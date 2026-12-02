@@ -16,14 +16,14 @@ export interface ModeInfo {
 }
 
 export const MODES: ModeInfo[] = [
-  { id: 'tdm', name: 'Team-Deathmatch', desc: '3 gegen 3 · erstes Team mit 15 Kills', icon: '⚔️', ready: true },
-  { id: 'flag', name: 'Flaggenangriff', desc: 'Klau die rote Flagge · 3 Eroberungen', icon: '🚩', ready: true },
-  { id: 'zone', name: 'Zonenkontrolle', desc: 'Halte die Zone in der Mitte · 100 Punkte', icon: '🎯', ready: true },
-  { id: 'ladder', name: 'Waffenleiter', desc: 'Alle 2 Kills eine neue Waffe', icon: '🔫', ready: true },
-  { id: 'last', name: 'Letzter Block', desc: 'Keine Respawns · die Zone schrumpft', icon: '🧱', ready: true },
-  { id: 'sabotage', name: 'Sabotage', desc: 'Bombe legen oder entschärfen', icon: '💣', ready: false },
-  { id: 'gold', name: 'Goldrausch', desc: 'Sammle und halte 10 Goldblöcke', icon: '🟨', ready: false },
-  { id: 'lava', name: 'Boden ist Lava', desc: 'Der Boden verschwindet Block für Block', icon: '🌋', ready: false },
+  { id: 'tdm', name: 'Team Deathmatch', desc: '3 vs 3 · first team to 15 kills', icon: '⚔️', ready: true },
+  { id: 'flag', name: 'Capture the Flag', desc: 'Steal the red flag · 3 captures', icon: '🚩', ready: true },
+  { id: 'zone', name: 'Zone Control', desc: 'Hold the zone in the middle · 100 points', icon: '🎯', ready: true },
+  { id: 'ladder', name: 'Gun Game', desc: 'A new weapon every 2 kills', icon: '🔫', ready: true },
+  { id: 'last', name: 'Last Block', desc: 'No respawns · the zone shrinks', icon: '🧱', ready: true },
+  { id: 'sabotage', name: 'Sabotage', desc: 'Plant or defuse the bomb', icon: '💣', ready: false },
+  { id: 'gold', name: 'Gold Rush', desc: 'Collect and hold 10 gold blocks', icon: '🟨', ready: false },
+  { id: 'lava', name: 'Floor is Lava', desc: 'The floor vanishes block by block', icon: '🌋', ready: false },
 ];
 
 export interface ObjectiveLine {
@@ -87,9 +87,9 @@ function groundRing(color: number, r: number, opacity = 0.9): THREE.Mesh {
 class TeamDeathmatch implements GameMode {
   readonly armorPairs = 1;
   readonly botWeapons = ['rifle', 'smg', 'shotgun', 'crossbow', 'minigun', 'sniper', 'pistol', 'rocket'];
-  readonly name = 'Team-Deathmatch';
+  readonly name = 'Team Deathmatch';
   readonly limit = 15;
-  readonly goalText = `Erstes Team mit ${this.limit} Kills`;
+  readonly goalText = `First team to ${this.limit} kills`;
   readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
   timeLeft = 240;
@@ -129,9 +129,9 @@ interface Flag {
 class CaptureFlag implements GameMode {
   readonly armorPairs = 1;
   readonly botWeapons = ['rifle', 'sniper', 'smg', 'crossbow', 'rocket', 'water'];
-  readonly name = 'Flaggenangriff';
+  readonly name = 'Capture the Flag';
   readonly limit = 3;
-  readonly goalText = `Bring die rote Flagge zu deiner Basis · ${this.limit} Eroberungen`;
+  readonly goalText = `Bring the red flag to your base · ${this.limit} captures`;
   readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
   timeLeft = 360;
@@ -183,14 +183,14 @@ class CaptureFlag implements GameMode {
         if (!c.alive) {
           f.carrier = null;
           f.droppedAt = g.time;
-          if (c.team === 0 || f.team === 0) g.announce('Flagge fallen gelassen!', '');
+          if (c.team === 0 || f.team === 0) g.announce('Flag dropped!', '');
         } else {
           f.pos.copy(c.pos);
           const ownFlag = this.flags[c.team];
           if (ownFlag.atHome && c.pos.distanceTo(ownFlag.home) < 2.4) {
             this.scores[c.team]++;
             this.resetFlag(f);
-            g.announce(c.team === 0 ? 'EROBERT!' : 'Rot hat erobert!', `${this.scores[0]} : ${this.scores[1]}`);
+            g.announce(c.team === 0 ? 'CAPTURED!' : 'Red captured!', `${this.scores[0]} : ${this.scores[1]}`);
           }
         }
       } else {
@@ -199,12 +199,12 @@ class CaptureFlag implements GameMode {
           if (a.team !== f.team) {
             f.carrier = a;
             f.atHome = false;
-            if (a.isPlayer) g.announce('Du hast die Flagge!', 'Bring sie zu deiner Basis');
-            else if (f.team === 0) g.announce('Deine Flagge wurde geklaut!', 'Hol sie zurück');
+            if (a.isPlayer) g.announce('You have the flag!', 'Bring it to your base');
+            else if (f.team === 0) g.announce('Your flag was stolen!', 'Get it back');
             break;
           } else if (!f.atHome) {
             this.resetFlag(f);
-            if (a.team === 0) g.announce('Flagge zurück!', '');
+            if (a.team === 0) g.announce('Flag returned!', '');
             break;
           }
         }
@@ -255,9 +255,9 @@ class CaptureFlag implements GameMode {
 class ZoneControl implements GameMode {
   readonly armorPairs = 1;
   readonly botWeapons = ['shotgun', 'smg', 'minigun', 'water', 'rocket', 'rifle'];
-  readonly name = 'Zonenkontrolle';
+  readonly name = 'Zone Control';
   readonly limit = 100;
-  readonly goalText = `Halte die Zone · ${this.limit} Punkte gewinnen`;
+  readonly goalText = `Hold the zone · ${this.limit} points win`;
   readonly healthPairs = 3;
   scores: [number, number] = [0, 0];
   timeLeft = 240;
@@ -325,8 +325,8 @@ const LADDER = ['minigun', 'rifle', 'shotgun', 'crossbow', 'sniper', 'pistol'];
 const KILLS_PER_STEP = 2;
 
 class GunLadder implements GameMode {
-  readonly name = 'Waffenleiter';
-  readonly goalText = `Alle ${KILLS_PER_STEP} Kills neue Waffe · wer die Pistole meistert, gewinnt`;
+  readonly name = 'Gun Game';
+  readonly goalText = `New weapon every ${KILLS_PER_STEP} kills · master the pistol to win`;
   readonly healthPairs = 3;
   scores: [number, number] = [1, 1];
   timeLeft = 300;
@@ -352,7 +352,7 @@ class GunLadder implements GameMode {
     }
     const def = weaponById(LADDER[st.lvl]);
     g.setWeapon(by, def);
-    if (by.isPlayer) g.announce('Neue Waffe!', `${def.name} · Stufe ${st.lvl + 1}/${LADDER.length}`);
+    if (by.isPlayer) g.announce('New weapon!', `${def.name} · tier ${st.lvl + 1}/${LADDER.length}`);
     this.scores[by.team] = Math.max(this.scores[by.team], st.lvl + 1);
   }
 
@@ -382,8 +382,8 @@ class GunLadder implements GameMode {
 class LastBlock implements GameMode {
   readonly armorPairs = 1;
   readonly botWeapons = ['rifle', 'sniper', 'shotgun', 'crossbow', 'minigun'];
-  readonly name = 'Letzter Block';
-  readonly goalText = 'Keine Respawns · bleib in der Zone';
+  readonly name = 'Last Block';
+  readonly goalText = 'No respawns · stay inside the zone';
   readonly healthPairs = 2;
   scores: [number, number] = [3, 3];
   timeLeft = 150;
@@ -495,7 +495,7 @@ class MissionMode implements GameMode {
     }
     if (this.spec.boss) {
       const pos = baseOf(g, 1);
-      this.boss = g.spawnBot(1, pos, this.spec.boss.weapon, { hp: this.spec.boss.hp, scale: 1.45, name: 'Boss Klotzkopf', look: { ...randomLook(), costume: 'pirate' } });
+      this.boss = g.spawnBot(1, pos, this.spec.boss.weapon, { hp: this.spec.boss.hp, scale: 1.45, name: 'Boss Blockhead', look: { ...randomLook(), costume: 'pirate' } });
       this.posts.set(this.boss, pos);
     }
     const spaced = (min: number, filter: (p: THREE.Vector3) => boolean) =>
@@ -507,6 +507,8 @@ class MissionMode implements GameMode {
     for (let i = 0; i < this.spec.moneyPickups; i++) g.addPickup('money', spaced(5, (p) => p.distanceTo(start) > 6), 0, 25);
     for (let i = 0; i < this.spec.healthPacks; i++) g.addPickup('health', spaced(8, (p) => p.distanceTo(start) > 10), 0, 50);
     for (let i = 0; i < (this.spec.vests ?? 1); i++) g.addPickup('armor', spaced(8, (p) => p.distanceTo(start) > 12), 0, 50);
+    g.addPickup('grenade', spaced(8, (p) => p.distanceTo(start) > 8), 0, 0);
+    g.addPickup('shield', spaced(8, (p) => p.distanceTo(start) > 14), 0, 0);
 
     this.extraction = baseOf(g, 1);
     const ring = groundRing(0x5fe08a, 2.5);
@@ -533,7 +535,7 @@ class MissionMode implements GameMode {
       this.done = true;
       return;
     }
-    g.announce('Aufgabe erledigt!', next.label);
+    g.announce('Objective complete!', next.label);
     if (next.type === 'survive') this.waveAt = g.time + 2;
   }
 
@@ -620,7 +622,7 @@ class MissionMode implements GameMode {
       }
       return { text, done: i < this.step, active: i === this.step };
     });
-    lines.push({ text: `Leben: ${'❤'.repeat(Math.max(0, this.lives))}`, done: false, active: false });
+    lines.push({ text: `Lives: ${'❤'.repeat(Math.max(0, this.lives))}`, done: false, active: false });
     return lines;
   }
 }
@@ -628,7 +630,7 @@ class MissionMode implements GameMode {
 // ------------------------------------------------------------------ Shooting range
 
 class ShootingRange implements GameMode {
-  readonly name = 'Schießstand';
+  readonly name = 'Shooting Range';
   readonly goalText = '';
   readonly healthPairs = 0;
   scores: [number, number] = [0, 0];
@@ -641,7 +643,7 @@ class ShootingRange implements GameMode {
 
   init(g: Game): void {
     g.map.spawns[1].forEach((p, i) => {
-      const a = g.spawnBot(1, p, 'pistol', { dummy: true, name: i % 2 ? 'Zielscheibe' : 'Dummy' });
+      const a = g.spawnBot(1, p, 'pistol', { dummy: true, name: i % 2 ? 'Target' : 'Dummy' });
       a.facing = -Math.PI / 2;
       this.dummies.push(a);
       this.lastHp.set(a, a.hp);
@@ -679,10 +681,10 @@ class ShootingRange implements GameMode {
 
   objectives(): ObjectiveLine[] {
     return [
-      { text: 'Probeschießen · ❚❚ zum Beenden', done: false, active: true },
-      { text: `Treffer: ${this.hits}`, done: false, active: false },
-      { text: `Schaden: ${Math.round(this.dmg)}`, done: false, active: false },
-      { text: `Ausgeschaltet: ${this.kills}`, done: false, active: false },
+      { text: 'Shooting range · ❚❚ to leave', done: false, active: true },
+      { text: `Hits: ${this.hits}`, done: false, active: false },
+      { text: `Damage: ${Math.round(this.dmg)}`, done: false, active: false },
+      { text: `Eliminated: ${this.kills}`, done: false, active: false },
     ];
   }
 }

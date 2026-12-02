@@ -26,16 +26,16 @@ export const HAIR_COLORS = [0x2b1d14, 0x5a3a22, 0xa0522d, 0xd9a441, 0xf2e6c9, 0x
 export const PANTS_COLORS = [0, 0x2a2f45, 0x1b1b1b, 0x4a5a2a, 0x5a3a22, 0xd9d0c0, 0x3d6ab0];
 
 export const HATS: Option<HatStyle>[] = [
-  { id: 'helmet', name: 'Helm' }, { id: 'cap', name: 'Kappe' }, { id: 'beanie', name: 'Mütze' },
-  { id: 'hair', name: 'Kurze Haare' }, { id: 'hairLong', name: 'Lange Haare' }, { id: 'mohawk', name: 'Irokese' },
-  { id: 'headband', name: 'Stirnband' }, { id: 'none', name: 'Glatze' },
+  { id: 'helmet', name: 'Helmet' }, { id: 'cap', name: 'Cap' }, { id: 'beanie', name: 'Beanie' },
+  { id: 'hair', name: 'Short hair' }, { id: 'hairLong', name: 'Long hair' }, { id: 'mohawk', name: 'Mohawk' },
+  { id: 'headband', name: 'Headband' }, { id: 'none', name: 'Bald' },
 ];
 export const FACES: Option<FaceStyle>[] = [
-  { id: 'smile', name: 'Lächeln' }, { id: 'grin', name: 'Grinsen' }, { id: 'serious', name: 'Ernst' },
-  { id: 'cool', name: 'Sonnenbrille' }, { id: 'surprised', name: 'Überrascht' },
+  { id: 'smile', name: 'Smile' }, { id: 'grin', name: 'Grin' }, { id: 'serious', name: 'Serious' },
+  { id: 'cool', name: 'Shades' }, { id: 'surprised', name: 'Surprised' },
 ];
 export const ACCESSORIES: Option<Accessory>[] = [
-  { id: 'none', name: 'Nichts' }, { id: 'backpack', name: 'Rucksack' }, { id: 'scarf', name: 'Schal' }, { id: 'cape', name: 'Umhang' },
+  { id: 'none', name: 'None' }, { id: 'backpack', name: 'Backpack' }, { id: 'scarf', name: 'Scarf' }, { id: 'cape', name: 'Cape' },
 ];
 
 export interface Costume {
@@ -54,11 +54,11 @@ export interface Costume {
 
 export const COSTUMES: Costume[] = [
   { id: 'ninja', name: 'Ninja', stars: 3, hat: 'ninja', face: 'ninja', torso: 0x22252e, pants: 0x15171d },
-  { id: 'pirate', name: 'Pirat', stars: 6, hat: 'pirate', face: 'pirate', accessory: 'none', torso: 0xf2ece0, pants: 0x2a2f45 },
-  { id: 'chef', name: 'Koch', stars: 9, hat: 'chef', face: 'grin', torso: 0xffffff, pants: 0x2a2f45 },
-  { id: 'robot', name: 'Roboter', stars: 12, hat: 'robot', face: 'robot', skin: 0x9aa5b5, torso: 0x7d889e, pants: 0x5d6a86 },
+  { id: 'pirate', name: 'Pirate', stars: 6, hat: 'pirate', face: 'pirate', accessory: 'none', torso: 0xf2ece0, pants: 0x2a2f45 },
+  { id: 'chef', name: 'Chef', stars: 9, hat: 'chef', face: 'grin', torso: 0xffffff, pants: 0x2a2f45 },
+  { id: 'robot', name: 'Robot', stars: 12, hat: 'robot', face: 'robot', skin: 0x9aa5b5, torso: 0x7d889e, pants: 0x5d6a86 },
   { id: 'astronaut', name: 'Astronaut', stars: 16, hat: 'astronaut', face: 'smile', accessory: 'backpack', torso: 0xf1f4f8, pants: 0xe1e6ee },
-  { id: 'knight', name: 'Ritter', stars: 20, hat: 'knight', face: 'serious', accessory: 'cape', torso: 0xb9c3d4, pants: 0x7d889e },
+  { id: 'knight', name: 'Knight', stars: 20, hat: 'knight', face: 'serious', accessory: 'cape', torso: 0xb9c3d4, pants: 0x7d889e },
 ];
 
 export const DEFAULT_LOOK: Look = {

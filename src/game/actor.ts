@@ -377,6 +377,11 @@ export class Actor {
   jumpCooldown = 0;
   inBush = false;
   lastShot = -10;
+  grenades = 0;
+  shieldUntil = 0;
+  shieldHp = 0;
+  shieldMesh: THREE.Mesh | null = null;
+  wantGrenade = false;
   /** 0..1, fills with damage dealt */
   superCharge = 0;
   wantSuper = false;

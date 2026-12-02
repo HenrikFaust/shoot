@@ -416,21 +416,46 @@ export class GameMap {
     const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     for (const i of byType[7]) {
       const c = this.center(i % this.w, (i / this.w) | 0);
-      const dir = Math.sign(this.worldW / 2 - c.x) || 1;
-      for (let d = 14; d >= 6; d--) {
-        const t = new THREE.Vector3(c.x + dir * d, 0, c.z);
-        if (!this.solidAt(t.x, t.z) && !this.solidAt(t.x + 0.7, t.z) && !this.solidAt(t.x - 0.7, t.z) &&
-            !this.solidAt(t.x, t.z + 0.7) && !this.solidAt(t.x, t.z - 0.7)) {
-          this.jumpTargets.set(i, t);
-          break;
+      // aim for the map centre, preferably over a wall into another lane
+      const toMid = new THREE.Vector2(this.worldW / 2 - c.x, this.worldH / 2 - c.z).normalize();
+      const dirs = [toMid, new THREE.Vector2(Math.sign(toMid.x) || 1, 0), new THREE.Vector2(0, Math.sign(toMid.y) || 1)];
+      const clear = (x: number, z: number) => !this.solidAt(x, z) && !this.solidAt(x + 0.7, z) && !this.solidAt(x - 0.7, z) &&
+        !this.solidAt(x, z + 0.7) && !this.solidAt(x, z - 0.7);
+      let target: THREE.Vector3 | null = null, dir = Math.sign(toMid.x) || 1;
+      search: for (const v of dirs) {
+        for (let d = 14; d >= 7; d--) {
+          const x = c.x + v.x * d, z = c.z + v.y * d;
+          if (clear(x, z)) {
+            target = new THREE.Vector3(x, 0, z);
+            dir = Math.atan2(v.x, v.y);
+            break search;
+          }
         }
       }
+      if (target) this.jumpTargets.set(i, target);
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1, 0.25, 20), padMat);
       pad.position.set(c.x, 0.12, c.z);
       const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 3), arrowMat);
-      arrow.rotation.z = -dir * Math.PI / 2;
-      arrow.position.set(c.x, 0.3, c.z);
-      scene.add(pad, arrow);
+      arrow.rotation.set(Math.PI / 2, 0, 0);
+      const arrowHolder = new THREE.Group();
+      arrowHolder.add(arrow);
+      arrowHolder.rotation.y = target ? dir : 0;
+      arrowHolder.position.set(c.x, 0.32, c.z);
+      scene.add(pad, arrowHolder);
+      // landing marker so you know where the pad throws you
+      if (target) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd23f).multiplyScalar(1.6), transparent: true, opacity: 0.8 }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(target.x, 0.05, target.z);
+        scene.add(ring);
+        // dotted arc between pad and landing spot
+        for (let k = 1; k < 8; k++) {
+          const t = k / 8;
+          const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 4), arrowMat);
+          dot.position.set(c.x + (target.x - c.x) * t, 0.3 + Math.sin(t * Math.PI) * 3.2, c.z + (target.z - c.z) * t);
+          scene.add(dot);
+        }
+      }
     }
 
     const padGeo = new THREE.BoxGeometry(TILE * 0.9, 0.06, TILE * 0.9);

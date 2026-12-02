@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -24,7 +24,8 @@
           <button id="reloadBtn" aria-label="Nachladen">↻</button>
         </div>
         <button id="pauseBtn" aria-label="Pause">❚❚</button>
-        <button id="superBtn" aria-label="Superfähigkeit"><b>⚡</b><small>0%</small><i>E</i></button>
+        <button id="grenadeBtn" aria-label="Throw grenade"><span>💣</span><b>0</b><i>G</i></button>
+        <button id="superBtn" aria-label="Super ability"><b>⚡</b><small>0%</small><i>E</i></button>
         <div id="objectives" class="hidden"></div>
         <div id="scorebar">
           <div class="score blue" id="scoreA">0</div>
@@ -53,40 +54,40 @@
         <header class="topnav">
           <div class="logo-s"><svg class="logo-svg" viewBox="0 0 290 44" aria-label="Shooters Shoot"><g transform="rotate(-8 22 22)"><rect x="4" y="4" width="36" height="36" rx="9" fill="#ff7a1a" stroke="#141a26" stroke-width="3.5"/><circle cx="22" cy="22" r="9" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M22 8v8M22 28v8M8 22h8M28 22h8" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="22" cy="22" r="2.5" fill="#fff"/></g><text x="50" y="31" font-family="Black Ops One, Impact, sans-serif" font-size="23" fill="#fff" stroke="#141a26" stroke-width="5" paint-order="stroke" letter-spacing="1">SHOOTERS <tspan fill="#ff7a1a">SHOOT</tspan></text></svg></div>
           <nav class="tabs">
-            <button class="tab" data-go="home">Spielen</button>
-            <button class="tab" data-go="campaign">Kampagne</button>
-            <button class="tab" data-go="armory">Waffen</button>
+            <button class="tab" data-go="home">Play</button>
+            <button class="tab" data-go="campaign">Campaign</button>
+            <button class="tab" data-go="armory">Weapons</button>
             <button class="tab" data-go="skins">Skins</button>
           </nav>
           <div class="topright">
-            <span class="chip-s">Rang <b class="cRank">1</b></span>
+            <span class="chip-s">Rank <b class="cRank">1</b></span>
             <span class="chip-s money">$ <b class="cMoney">0</b></span>
-            <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen">⚙</button>
+            <button class="iconbtn" id="settingsBtn" aria-label="Settings">⚙</button>
           </div>
         </header>
 
         <section class="pane" id="pane-home">
           <div class="col-left">
-            <div class="lbl">Schnelles Spiel · 3 gegen 3</div>
+            <div class="lbl">Quick play · 3 vs 3</div>
             <div class="modelist" id="playModes"></div>
             <div class="lbl">Map</div>
             <div class="maprow" id="playMaps"></div>
-            <div class="lbl">Gegner</div>
+            <div class="lbl">Enemies</div>
             <div class="seg-s" id="playDiffs"></div>
             <div class="soonline" id="playSoon"></div>
           </div>
           <div class="infocard" id="playInfo">
             <div class="ic-title" id="playModeName"></div>
             <div class="ic-desc" id="playModeDesc"></div>
-            <div class="ic-row"><span>Waffe</span><b id="playWeapon"></b><button class="btn-line" data-go="armory" data-ctx="quick">Ändern</button></div>
-            <button class="btn-primary" id="playStart">Spiel suchen</button>
+            <div class="ic-row"><span>Weapon</span><b id="playWeapon"></b><button class="btn-line" data-go="armory" data-ctx="quick">Change</button></div>
+            <button class="btn-primary" id="playStart">Find match</button>
           </div>
         </section>
 
         <section class="pane" id="pane-campaign">
           <div class="col-left">
             <div class="lbl" id="campTitle"></div>
-            <div class="rankline"><span>Rang <b class="cRank">1</b></span><div class="rankbar"><div id="rankFill"></div></div></div>
+            <div class="rankline"><span>Rank <b class="cRank">1</b></span><div class="rankbar"><div id="rankFill"></div></div></div>
             <div class="modelist" id="missions"></div>
           </div>
           <div class="briefcard" id="briefCard">
@@ -94,12 +95,12 @@
             <div class="bc-title" id="briefName"></div>
             <p class="bc-story" id="briefStory"></p>
             <div class="bc-facts" id="briefFacts"></div>
-            <div class="lbl">Aufgaben</div>
+            <div class="lbl">Objectives</div>
             <ol class="bc-list" id="briefObjectives"></ol>
-            <div class="lbl">Sterne</div>
+            <div class="lbl">Stars</div>
             <ul class="bc-list stars" id="briefTasks"></ul>
-            <div class="ic-row"><span>Waffe</span><b id="briefWeapon"></b><button class="btn-line" data-go="armory" data-ctx="campaign">Ändern</button></div>
-            <button class="btn-primary" id="briefStart">Mission starten</button>
+            <div class="ic-row"><span>Weapon</span><b id="briefWeapon"></b><button class="btn-line" data-go="armory" data-ctx="campaign">Change</button></div>
+            <button class="btn-primary" id="briefStart">Start mission</button>
             <div class="lbl">Upgrades</div>
             <div id="upgrades"></div>
           </div>
@@ -107,26 +108,26 @@
 
         <section class="pane" id="pane-armory">
           <div class="subbar">
-            <span>Waffen für</span>
+            <span>Weapons for</span>
             <div class="seg-s" id="armoryCtx"></div>
-            <span class="hint-s" id="armoryHint">Tippe eine Waffe an</span>
+            <span class="hint-s" id="armoryHint">Tap a weapon</span>
           </div>
           <div id="rackLabels"></div>
         </section>
 
         <section class="pane" id="pane-skins">
           <div class="col-left">
-            <div class="lbl">Kleiderschrank</div>
+            <div class="lbl">Wardrobe</div>
             <div class="modelist" id="wardCats"></div>
-            <div class="lbl">Kampagnen-Sterne · <span id="wardStars"></span></div>
-            <button class="btn-line" id="wardRandom">Zufällig</button>
+            <div class="lbl">Campaign stars · <span id="wardStars"></span></div>
+            <button class="btn-line" id="wardRandom">Random</button>
           </div>
           <div class="briefcard ward">
             <div class="kick" id="wardCatName"></div>
             <div class="optgrid" id="wardOpts"></div>
             <p class="bc-story" id="wardHint"></p>
           </div>
-          <div class="drag-hint">Ziehen zum Drehen</div>
+          <div class="drag-hint">Drag to rotate</div>
         </section>
       </div>
 
@@ -137,33 +138,33 @@
         </header>
         <div class="wcard">
           <div class="wcard-top"><small id="wpClass"></small><h1 id="wpName"></h1></div>
-          <button class="warrow left" id="wpPrev" aria-label="Vorherige Waffe">‹</button>
-          <button class="warrow right" id="wpNext" aria-label="Nächste Waffe">›</button>
+          <button class="warrow left" id="wpPrev" aria-label="Previous weapon">‹</button>
+          <button class="warrow right" id="wpNext" aria-label="Next weapon">›</button>
           <div class="wcard-bottom"><div class="lvlboxes" id="wpLevels"></div><span id="wpLvlText"></span></div>
         </div>
         <div class="wpanel">
           <p id="wpDesc"></p>
           <div id="wpStats"></div>
           <div class="box" id="wpCampaign"></div>
-          <button class="btn range" id="wpRange">🎯 Probeschießen</button>
+          <button class="btn range" id="wpRange">🎯 Try it out</button>
         </div>
       </div>
 
       <div id="pause" class="screen dim hidden">
         <div class="panel">
           <h1>PAUSE</h1>
-          <button class="cta" id="resumeBtn">WEITER</button>
-          <button class="ghost" id="pauseSettings">Einstellungen</button>
-          <button class="ghost" id="quitBtn">Aufgeben</button>
+          <button class="cta" id="resumeBtn">RESUME</button>
+          <button class="ghost" id="pauseSettings">Settings</button>
+          <button class="ghost" id="quitBtn">Quit match</button>
         </div>
       </div>
 
       <div id="matchIntro" class="hidden">
         <div class="mi-top"><small id="miMode"></small><b id="miMap"></b></div>
         <div class="mi-teams">
-          <div class="mi-team blue"><small>Team Blau</small><div id="miBlue"></div></div>
+          <div class="mi-team blue"><small>Blue team</small><div id="miBlue"></div></div>
           <div class="mi-vs">VS</div>
-          <div class="mi-team red"><small>Team Rot</small><div id="miRed"></div></div>
+          <div class="mi-team red"><small>Red team</small><div id="miRed"></div></div>
         </div>
         <div class="mi-tip" id="miTip"></div>
         <div class="mi-bar"><div id="miBarFill"></div></div>
@@ -171,18 +172,18 @@
 
       <div id="settings" class="screen dim hidden">
         <div class="panel settings">
-          <h1>EINSTELLUNGEN</h1>
-          <label class="set"><span>Musik</span><input type="range" id="setMusic" min="0" max="1" step="0.05"></label>
-          <label class="set"><span>Effekte</span><input type="range" id="setSfx" min="0" max="1" step="0.05"></label>
-          <label class="set"><span>Schatten</span><input type="checkbox" id="setShadows"></label>
-          <label class="set"><span>Leuchteffekte</span><input type="checkbox" id="setPost"></label>
-          <label class="set"><span>Bildschirmwackeln</span><input type="checkbox" id="setShake"></label>
-          <label class="set"><span>Schadenszahlen</span><input type="checkbox" id="setDmg"></label>
+          <h1>SETTINGS</h1>
+          <label class="set"><span>Music</span><input type="range" id="setMusic" min="0" max="1" step="0.05"></label>
+          <label class="set"><span>Sound effects</span><input type="range" id="setSfx" min="0" max="1" step="0.05"></label>
+          <label class="set"><span>Shadows</span><input type="checkbox" id="setShadows"></label>
+          <label class="set"><span>Glow effects</span><input type="checkbox" id="setPost"></label>
+          <label class="set"><span>Screen shake</span><input type="checkbox" id="setShake"></label>
+          <label class="set"><span>Damage numbers</span><input type="checkbox" id="setDmg"></label>
           <label class="set"><span>Minimap</span><input type="checkbox" id="setMinimap"></label>
-          <label class="set"><span>Zielhilfe (Handy)</span><input type="range" id="setAim" min="0" max="1" step="0.1"></label>
+          <label class="set"><span>Aim assist (touch)</span><input type="range" id="setAim" min="0" max="1" step="0.1"></label>
           <label class="set"><span>Vibration</span><input type="checkbox" id="setVibrate"></label>
-          <label class="set"><span>Grafik</span><select id="setQuality"><option value="1">Scharf</option><option value="0.75">Schnell</option><option value="0.5">Sehr schnell</option></select></label>
-          <button class="cta" id="settingsClose">FERTIG</button>
+          <label class="set"><span>Graphics</span><select id="setQuality"><option value="1">Sharp</option><option value="0.75">Fast</option><option value="0.5">Fastest</option></select></label>
+          <button class="cta" id="settingsClose">DONE</button>
         </div>
       </div>
 
@@ -193,13 +194,13 @@
           <div id="endStars"></div>
           <div class="stats">
             <div><small id="endKillsLabel">Kills</small><b id="endKills">0</b></div>
-            <div><small id="endDeathsLabel">Tode</small><b id="endDeaths">0</b></div>
-            <div class="campOnly"><small>Geld</small><b id="endMoney">+0</b></div>
+            <div><small id="endDeathsLabel">Deaths</small><b id="endDeaths">0</b></div>
+            <div class="campOnly"><small>Cash</small><b id="endMoney">+0</b></div>
             <div class="campOnly"><small>XP</small><b id="endXp">+0</b></div>
           </div>
-          <div id="levelUp" class="hidden">RANG AUFGESTIEGEN!</div>
-          <button class="cta" id="againBtn">NOCHMAL</button>
-          <button class="ghost" id="menuBtn">Zum Menü</button>
+          <div id="levelUp" class="hidden">RANK UP!</div>
+          <button class="cta" id="againBtn">PLAY AGAIN</button>
+          <button class="ghost" id="menuBtn">Back to menu</button>
         </div>
       </div>
     </div>

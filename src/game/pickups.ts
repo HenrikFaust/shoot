@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { toon } from './toon';
 
-export type PickupKind = 'health' | 'armor' | 'money' | 'intel';
+export type PickupKind = 'health' | 'armor' | 'money' | 'intel' | 'grenade' | 'shield';
 
 export interface Pickup {
   kind: PickupKind;
@@ -38,7 +38,7 @@ function cube(c: number, sx: number, sy: number, sz: number, x = 0, y = 0, z = 0
   return m;
 }
 
-const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, armor: 0x4f93ff, money: 0x7bed9f, intel: 0xffd23f };
+const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, armor: 0x4f93ff, money: 0x7bed9f, intel: 0xffd23f, grenade: 0xff8a1f, shield: 0x7ff0ff };
 
 export function buildPickupMesh(kind: PickupKind): THREE.Group {
   const g = new THREE.Group();
@@ -56,6 +56,17 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
     item.add(cube(0x2f6fe4, 0.18, 0.2, 0.3, 0.24, 0.38, 0));
     item.add(cube(0x9fc4ff, 0.42, 0.3, 0.05, 0, 0.02, 0.16, false));
     item.add(cube(0x1b3f8f, 0.72, 0.08, 0.32, 0, -0.18, 0, false));
+  } else if (kind === 'grenade') {
+    // two chunky grenades side by side
+    for (const x of [-0.22, 0.22]) {
+      const g = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), toon({ color: 0x4a5a2a }));
+      g.position.set(x, 0, 0);
+      g.castShadow = true;
+      item.add(g, cube(0x8d96a8, 0.12, 0.12, 0.12, x, 0.26, 0), cube(0xffd23f, 0.04, 0.16, 0.14, x + 0.1, 0.3, 0, false));
+    }
+  } else if (kind === 'shield') {
+    const bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7ff0ff).multiplyScalar(1.4), transparent: true, opacity: 0.55 }));
+    item.add(bubble, cube(0xffffff, 0.3, 0.36, 0.08, 0, 0, 0));
   } else if (kind === 'money') {
     item.add(cube(0x3fb950, 0.75, 0.16, 0.42, 0, -0.1, 0));
     item.add(cube(0x56d364, 0.75, 0.16, 0.42, 0.05, 0.07, 0.03));
