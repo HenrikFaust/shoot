@@ -336,7 +336,7 @@ function cargo(): Backdrop {
       wr.rotation.z = -Math.sin(t * 8 + i) * 0.5;
     });
   }
-  return k.build('hafen', 0x8cc8f0, ['#a9b2bd', '#9aa4b0'], [36, 100]);
+  return k.build('hafen', 0x8cc8f0, ['#848f9d', '#76818f'], [36, 100]);
 }
 
 function palermo(): Backdrop {
@@ -387,7 +387,7 @@ function frost(): Backdrop {
   k.cyl(0xffffff, 0.55, 1, 8, 1.9, -6);
   k.box(0xff8a1f, 0.12, 0.12, 0.6, 8, 2, -5.5);
   k.particles('snow', 320, [0xffffff, 0xeaf4ff], 0.12, WIDE);
-  return k.build('frost', 0xa9cbeb, ['#d6e3f3', '#c2d3ea'], [28, 85]);
+  return k.build('frost', 0xa9cbeb, ['#bccfe8', '#a9c0de'], [28, 85]);
 }
 
 function temple(): Backdrop {
@@ -465,7 +465,7 @@ function orbit(): Backdrop {
     k.anims.push((_, t) => (l.visible = Math.sin(t * 3 + i) > -0.2));
   }
   k.particles('stars', 260, [0xffffff, 0xbfd8ff, 0xfff0c0], 0.18, { x: [-70, 70], y: [2, 45], z: [-75, -32] });
-  return k.build('orbit', 0x0b1026, ['#98a4b8', '#8894aa'], [60, 140], false);
+  return k.build('orbit', 0x0b1026, ['#7c889e', '#6d7990'], [60, 140], false);
 }
 
 function scrapyard(): Backdrop {

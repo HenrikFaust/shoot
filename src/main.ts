@@ -889,6 +889,7 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   if (opts.mode !== 'range') playIntro(game, opts, mission);
   game.renderFn = (s, c, d) => {
     postfx.focus = 0;
+    postfx.menu = false;
     postfx.render(s, c, d);
   };
   sfx.music.play(opts.mode === 'range' ? 'off' : 'battle');
@@ -1079,6 +1080,7 @@ function tick(t: number) {
   } else {
     menu.update(dt);
     postfx.focus = menu.focusDistance;
+    postfx.menu = true;
     postfx.render(menu.scene, menu.camera, dt);
     const head = menu.heroHeadScreen(viewport.w, viewport.h);
     const bub = $('emoteBubble');

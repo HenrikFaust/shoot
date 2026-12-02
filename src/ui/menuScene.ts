@@ -179,7 +179,7 @@ export class MenuScene {
     s.background = this.bgColor;
     s.fog = new THREE.Fog(0x9fd8ff, 26, 70);
     // a bit softer than in game: the map scenery behind the crew is often light sand or snow
-    s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.3));
+    s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.05));
 
     this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'), DEFAULT_LOOK);
     this.buildLobby();
@@ -252,12 +252,12 @@ export class MenuScene {
     s.add(this.floor);
 
     // platform with glowing edge
-    s.add(boxMesh(0xe9eef5, 3.6, 0.4, 3.6, 0, 0.2, 0));
+    s.add(boxMesh(0xc9d2df, 3.6, 0.4, 3.6, 0, 0.2, 0));
     const glow = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.08, 3.7), new THREE.MeshBasicMaterial({ color: 0xff9f1c }));
     // band sits fully below the platform top: coplanar faces were z-fighting (flicker)
     glow.position.y = 0.28;
     s.add(glow);
-    s.add(boxMesh(0xffffff, 3.3, 0.1, 3.3, 0, 0.46, 0));
+    s.add(boxMesh(0xdde3ec, 3.3, 0.1, 3.3, 0, 0.46, 0));
 
     this.hero.root.position.set(0, 0.5, 0);
     this.hero.root.rotation.y = -0.8;
@@ -277,7 +277,7 @@ export class MenuScene {
 
     // the scenery behind the crew comes from setBackdrop()
 
-    const sun = new THREE.DirectionalLight(0xfff3dc, 1.9);
+    const sun = new THREE.DirectionalLight(0xfff3dc, 1.7);
     sun.position.set(6, 14, 9);
     sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
