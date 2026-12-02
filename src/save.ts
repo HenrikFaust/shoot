@@ -30,6 +30,8 @@ export interface Settings {
   quality: number;
   /** bloom and colour effects */
   post: boolean;
+  aimAssist: number;
+  vibrate: boolean;
 }
 
 export interface SaveData {
@@ -49,7 +51,7 @@ const defaults = (): SaveData => ({
     equipped: 'pistol',
   },
   quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
-  settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1, post: true },
+  settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1, post: true, aimAssist: 0.5, vibrate: true },
   look: { ...DEFAULT_LOOK },
 });
 

@@ -51,8 +51,33 @@ export class BotBrain {
   private stuckCheckAt = 0;
   private stuckPos = new Vector3();
   private dir = { x: 0, z: 0 };
+  /** 0.6 = careful, 1.4 = reckless: changes distance, strafing and when to back off */
+  readonly aggression = 0.6 + Math.random() * 0.8;
+  private cover: Vector3 | null = null;
+  private coverUntil = 0;
+  private sharedAt = 0;
 
   constructor(readonly actor: Actor, readonly d: Difficulty) {}
+
+  /** A teammate spotted an enemy: go and help if idle. */
+  hear(pos: Vector3): void {
+    if (!this.target && !this.lastSeen) this.lastSeen = pos.clone();
+  }
+
+  /** Open spot nearby that the enemy cannot see. */
+  private findCover(g: Game, enemy: Actor): Vector3 | null {
+    const a = this.actor;
+    let best: Vector3 | null = null, bestD = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2, r = 2.5 + (i % 3) * 1.8;
+      const x = a.pos.x + Math.sin(ang) * r, z = a.pos.z + Math.cos(ang) * r;
+      if (g.map.solidAt(x, z) || g.map.solidAt(x + 0.6, z) || g.map.solidAt(x - 0.6, z)) continue;
+      if (g.map.lineOfSight(enemy.pos.x, enemy.pos.z, x, z)) continue;
+      const d = Math.hypot(x - a.pos.x, z - a.pos.z);
+      if (d < bestD) { bestD = d; best = new Vector3(x, 0, z); }
+    }
+    return best;
+  }
 
   reset(): void {
     this.path = [];
@@ -86,6 +111,13 @@ export class BotBrain {
       this.seenAt = this.target ? now - d.reaction * 0.5 : now;
       this.target = best;
     }
+    // call out what we see so idle teammates come to help
+    if (best && now > this.sharedAt) {
+      this.sharedAt = now + 1.5;
+      for (const t of g.actors) {
+        if (t !== a && t.alive && t.team === a.team && t.brain && t.pos.distanceTo(a.pos) < 26) t.brain.hear(best.pos);
+      }
+    }
 
     let mx = 0, mz = 0;
     if (best) {
@@ -106,9 +138,27 @@ export class BotBrain {
 
       const ux = (best.pos.x - a.pos.x) / bestD;
       const uz = (best.pos.z - a.pos.z) / bestD;
-      const pref = Math.min(w.def.range * 0.55, 16);
+      const pref = Math.min(w.def.range * 0.55, 16) * (1.5 - this.aggression * 0.5);
       const urgent = g.mode.botUrgent?.(g, a) ?? null;
-      if (urgent) {
+      // hurt: run for a health pack; reloading or careful and hurt: duck behind cover
+      const lowHp = a.hp < a.maxHp * (0.25 + 0.2 * (1.4 - this.aggression));
+      const heal = lowHp ? g.nearestPickup('health', a.pos) : null;
+      if (!urgent && (w.isReloading() || lowHp) && now > this.coverUntil) {
+        this.cover = this.findCover(g, best);
+        this.coverUntil = now + 1.5;
+      }
+      if (!w.isReloading() && !lowHp) this.cover = null;
+      if (!urgent && heal && heal.distanceTo(a.pos) < 22) {
+        if (this.steerTo(heal, now, g)) {
+          mx += this.dir.x * 1.5;
+          mz += this.dir.z * 1.5;
+        }
+      } else if (!urgent && this.cover) {
+        if (this.steerTo(this.cover, now, g)) {
+          mx += this.dir.x * 1.4;
+          mz += this.dir.z * 1.4;
+        }
+      } else if (urgent) {
         if (this.steerTo(urgent, now, g)) {
           mx += this.dir.x * 1.6;
           mz += this.dir.z * 1.6;
@@ -124,7 +174,7 @@ export class BotBrain {
       }
       if (now > this.strafeAt) {
         this.strafe = Math.random() < 0.5 ? -1 : 1;
-        this.strafeAt = now + 0.5 + Math.random() * 1.2;
+        this.strafeAt = now + (0.5 + Math.random() * 1.2) / this.aggression;
       }
       mx += -uz * this.strafe * 0.8;
       mz += ux * this.strafe * 0.8;

@@ -203,8 +203,8 @@ export class Hud {
     this.center.className = 'status';
   }
 
-  damageNumber(pos: THREE.Vector3, amount: number, lethal: boolean): void {
-    this.float(pos, String(Math.round(amount)), lethal ? 'dmg lethal' : 'dmg', 0.75, 2.2);
+  damageNumber(pos: THREE.Vector3, amount: number, lethal: boolean, crit = false): void {
+    this.float(pos, `${Math.round(amount)}${crit ? '!' : ''}`, lethal ? 'dmg lethal' : crit ? 'dmg crit' : 'dmg', crit ? 0.9 : 0.75, crit ? 2.8 : 2.2);
   }
 
   popup(pos: THREE.Vector3, text: string): void {

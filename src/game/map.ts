@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import type { MapDef } from './maps';
 import { modelSized } from './assets';
 
@@ -20,6 +21,8 @@ interface Crate {
   body: THREE.InstancedMesh;
   band: THREE.InstancedMesh;
   line: THREE.LineSegments;
+  pos: THREE.Vector3;
+  wobble: number;
 }
 
 export class GameMap {
@@ -29,7 +32,7 @@ export class GameMap {
   private cells: Uint8Array;
   private open: number[] = [];
   private crates = new Map<number, Crate>();
-  private bushes: { mesh: THREE.InstancedMesh; mat: THREE.MeshLambertMaterial; base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[]; center: THREE.Vector3; rustle: number }[] = [];
+  private bushes: { mesh: THREE.InstancedMesh; mat: THREE.MeshToonMaterial; base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[]; center: THREE.Vector3; rustle: number }[] = [];
   private bushTmp = new THREE.Object3D();
   private jumpTargets = new Map<number, THREE.Vector3>();
 
@@ -97,6 +100,24 @@ export class GameMap {
     }
   }
 
+  /** Crates jiggle for a moment after every hit. */
+  updateCrates(t: number, dt: number): void {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+    for (const c of this.crates.values()) {
+      if (c.wobble <= 0) continue;
+      c.wobble = Math.max(0, c.wobble - dt * 3.5);
+      const w = c.wobble * Math.sin(t * 45);
+      q.setFromEuler(e.set(w * 0.06, 0, w * 0.08));
+      sc.set(1 + w * 0.06, 1 - w * 0.08, 1 + w * 0.06);
+      c.body.setMatrixAt(c.n, m.compose(p.set(c.pos.x, c.pos.y, c.pos.z), q, sc));
+      c.band.setMatrixAt(c.n, m.compose(p.set(c.pos.x, CRATE_H * 0.5, c.pos.z), q, sc));
+      c.line.scale.copy(sc);
+      c.line.quaternion.copy(q);
+      c.body.instanceMatrix.needsUpdate = true;
+      c.band.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   bushAt(wx: number, wz: number): boolean {
     return this.cell(Math.floor(wx / TILE), Math.floor(wz / TILE)) === 6;
   }
@@ -117,6 +138,7 @@ export class GameMap {
     const c = this.crates.get(i);
     if (!c || this.cells[i] !== 2) return null;
     c.hp -= dmg;
+    c.wobble = 1;
     if (c.hp > 0) return false;
     this.cells[i] = 0;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -263,7 +285,7 @@ export class GameMap {
 
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(this.worldW, this.worldH),
-      new THREE.MeshLambertMaterial({ map: makeFloorTexture(this.w, this.h, th.floorA, th.floorB) }),
+      toon({ map: makeFloorTexture(this.w, this.h, th.floorA, th.floorB) }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(this.worldW / 2, 0, this.worldH / 2);
@@ -295,7 +317,7 @@ export class GameMap {
         lg.setAttribute('position', new THREE.BufferAttribute(out, 3));
         scene.add(new THREE.LineSegments(lg, outline));
       }
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
+      const im = new THREE.InstancedMesh(geo, toon({ color: 0xffffff }), list.length);
       list.forEach((i, n) => {
         im.setMatrixAt(n, pos(i, y));
         im.setColorAt(n, color(i));
@@ -321,7 +343,7 @@ export class GameMap {
       const line = new THREE.LineSegments(crateEdges, outline);
       line.position.copy(this.center(i % this.w, (i / this.w) | 0)).setY(CRATE_H / 2);
       scene.add(line);
-      if (body && band) this.crates.set(i, { hp: CRATE_HP, n, body, band, line });
+      if (body && band) this.crates.set(i, { hp: CRATE_HP, n, body, band, line, pos: line.position.clone(), wobble: 0 });
     });
     const contColor = (i: number) => {
       const x = i % this.w, z = (i / this.w) | 0;
@@ -358,7 +380,7 @@ export class GameMap {
     const c1 = new THREE.Color(light), c2 = new THREE.Color(dark), mix = new THREE.Color();
     for (const i of byType[6]) {
       const n = 46;
-      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 1 });
+      const mat = toon({ color: 0xffffff, transparent: true, opacity: 1 });
       const im = new THREE.InstancedMesh(blade, mat, n);
       const base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[] = [];
       const c = this.center(i % this.w, (i / this.w) | 0);
@@ -375,7 +397,7 @@ export class GameMap {
       im.receiveShadow = true;
       scene.add(im);
       // a darker round base hides where the blades meet the floor
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 0.12, 10), new THREE.MeshLambertMaterial({ color: dark }));
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 0.12, 10), toon({ color: dark }));
       pad.position.set(c.x, 0.06, c.z);
       scene.add(pad);
       this.bushes.push({ mesh: im, mat, base, center: c, rustle: 0 });
@@ -390,7 +412,7 @@ export class GameMap {
     }
 
     // jump pads with an arrow towards their landing spot
-    const padMat = new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0xff8a1f, emissiveIntensity: 0.35 });
+    const padMat = toon({ color: 0xffd23f, emissive: 0xff8a1f, emissiveIntensity: 0.35 });
     const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     for (const i of byType[7]) {
       const c = this.center(i % this.w, (i / this.w) | 0);
@@ -413,7 +435,7 @@ export class GameMap {
 
     const padGeo = new THREE.BoxGeometry(TILE * 0.9, 0.06, TILE * 0.9);
     [0x3b82f6, 0xef4444].forEach((color, team) => {
-      const mat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.55 });
+      const mat = toon({ color, transparent: true, opacity: 0.55 });
       for (const sp of this.spawns[team]) {
         const pad = new THREE.Mesh(padGeo, mat);
         pad.position.set(sp.x, 0.03, sp.z);
@@ -427,14 +449,14 @@ export class GameMap {
     const th = this.def.theme;
     const out = th.outside ?? 'water';
     const W = this.worldW + RIM * 2, H = this.worldH + RIM * 2;
-    const cliff = new THREE.MeshLambertMaterial({ color: th.cliff ?? 0x8b6a45 });
-    const top = new THREE.MeshLambertMaterial({ color: th.ground });
+    const cliff = toon({ color: th.cliff ?? 0x8b6a45 });
+    const top = toon({ color: th.ground });
     const slab = new THREE.Mesh(new THREE.BoxGeometry(W, 7, H), [cliff, cliff, top, cliff, cliff, cliff]);
     slab.position.set(this.worldW / 2, -3.52, this.worldH / 2);
     slab.receiveShadow = true;
     scene.add(slab);
     // a darker stripe halfway down the cliff reads as layered rock
-    const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 0.6, H + 0.1), new THREE.MeshLambertMaterial({ color: new THREE.Color(th.cliff ?? 0x8b6a45).multiplyScalar(0.75) }));
+    const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 0.6, H + 0.1), toon({ color: new THREE.Color(th.cliff ?? 0x8b6a45).multiplyScalar(0.75) }));
     band.position.set(this.worldW / 2, -2.2, this.worldH / 2);
     scene.add(band);
     const cx = this.worldW / 2, cz = this.worldH / 2;
@@ -449,14 +471,14 @@ export class GameMap {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(stars, 3));
       scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, sizeAttenuation: false, fog: false })));
-      const planet = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 24), new THREE.MeshLambertMaterial({ color: 0x2f6fe4, emissive: 0x0b2a6a }));
+      const planet = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 24), toon({ color: 0x2f6fe4, emissive: 0x0b2a6a }));
       planet.position.set(cx + 40, -110, cz - 60);
       scene.add(planet);
     } else {
       const color = out === 'canyon' ? 0x6b4a30 : out === 'stadium' ? 0x3a8f3f : th.water ?? 0x3fa7e6;
       const sea = new THREE.Mesh(
         new THREE.PlaneGeometry(500, 500),
-        new THREE.MeshLambertMaterial({ color, transparent: out === 'water' || out === 'ice', opacity: 0.92 }),
+        toon({ color, transparent: out === 'water' || out === 'ice', opacity: 0.92 }),
       );
       sea.rotation.x = -Math.PI / 2;
       sea.position.set(cx, out === 'stadium' ? -0.05 : -2.6, cz);
@@ -502,8 +524,8 @@ export class GameMap {
 
   /** Stadium stands with a crowd of coloured blocks on three sides. */
   private buildStands(scene: THREE.Scene): void {
-    const seat = new THREE.MeshLambertMaterial({ color: 0xd0d6e0 });
-    const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.9, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 900);
+    const seat = toon({ color: 0xd0d6e0 });
+    const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.9, 0.7), toon({ color: 0xffffff }), 900);
     const m = new THREE.Matrix4(), col = new THREE.Color();
     const palette = [0x3b82f6, 0xef4444, 0xffd23f, 0xffffff, 0x3fcf6e, 0xff8a1f];
     let n = 0;

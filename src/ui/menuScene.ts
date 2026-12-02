@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from '../game/toon';
 import gsap from 'gsap';
 import { CharacterModel } from '../game/actor';
 import { buildGun } from '../game/gunModel';
@@ -24,7 +25,7 @@ interface Pose {
 }
 
 function boxMesh(color: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshLambertMaterial({ color }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), toon({ color }));
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
   return m;
@@ -54,7 +55,7 @@ export class MenuScene {
   private viewerHolder = new THREE.Group();
   private viewerId = '';
   private viewerDecor = new THREE.Group();
-  private decorMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.22 });
+  private decorMat = toon({ color: 0xffffff, transparent: true, opacity: 0.22 });
   private sky = new THREE.Color(0x9fd8ff);
   private camPos = new THREE.Vector3(-1, 2.3, 6.8);
   private crew: CharacterModel[] = [];
@@ -89,7 +90,7 @@ export class MenuScene {
   /** Clouds, a passing plane and waving team flags keep the lobby alive. */
   private buildLife(): void {
     const s = this.scene;
-    const white = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const white = toon({ color: 0xffffff });
     const box = new THREE.BoxGeometry(1, 1, 1);
     for (let i = 0; i < 9; i++) {
       const c = new THREE.Group();
@@ -105,7 +106,7 @@ export class MenuScene {
       s.add(c);
     }
     // little blocky plane with a red banner
-    const body = new THREE.MeshLambertMaterial({ color: 0xffd23f });
+    const body = toon({ color: 0xffd23f });
     const part = (m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
       const b = new THREE.Mesh(box, m);
       b.scale.set(sx, sy, sz);
@@ -116,17 +117,17 @@ export class MenuScene {
     part(body, 3, 0.7, 0.7, 0, 0, 0);
     part(body, 0.8, 0.12, 4, 0.2, 0.1, 0);
     part(body, 0.4, 0.8, 0.12, -1.4, 0.4, 0);
-    part(new THREE.MeshLambertMaterial({ color: 0x3b82f6 }), 0.5, 0.5, 0.5, 1.6, 0, 0);
-    part(new THREE.MeshLambertMaterial({ color: 0xef4444 }), 4, 0.8, 0.05, -4.2, 0, 0);
+    part(toon({ color: 0x3b82f6 }), 0.5, 0.5, 0.5, 1.6, 0, 0);
+    part(toon({ color: 0xef4444 }), 4, 0.8, 0.05, -4.2, 0, 0);
     this.plane.position.set(-60, 17, -24);
     s.add(this.plane);
     // team flags with segmented cloth that ripples
     ([[-6.5, -4, 0x3b82f6], [6.8, -5, 0xef4444]] as const).forEach(([x, z, color]) => {
-      const pole = new THREE.Mesh(box, new THREE.MeshLambertMaterial({ color: 0xe6ecf5 }));
+      const pole = new THREE.Mesh(box, toon({ color: 0xe6ecf5 }));
       pole.scale.set(0.18, 6, 0.18);
       pole.position.set(x, 3, z);
       s.add(pole);
-      const mat = new THREE.MeshLambertMaterial({ color });
+      const mat = toon({ color });
       const segs: THREE.Mesh[] = [];
       for (let i = 0; i < 6; i++) {
         const seg = new THREE.Mesh(box, mat);
@@ -154,7 +155,7 @@ export class MenuScene {
       g.arc(30, 30, 11, 0, Math.PI * 2);
       g.fill();
     }, 64, [60, 60]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ map: floorTex }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), toon({ map: floorTex }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     s.add(floor);
@@ -238,7 +239,7 @@ export class MenuScene {
       g.fillStyle = '#b48d64';
       for (let y = 8; y < 64; y += 16) for (let x = 8; x < 64; x += 16) g.fillRect(x - 2, y - 2, 4, 4);
     }, 64, [12, 6]);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 0.4), new THREE.MeshLambertMaterial({ map: peg }));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 0.4), toon({ map: peg }));
     wall.position.set(X, 4, -0.3);
     wall.receiveShadow = true;
     s.add(wall);
@@ -254,7 +255,7 @@ export class MenuScene {
       g.fillStyle = '#b4875a';
       g.fillRect(0, 30, 64, 4);
     }, 64, [12, 12]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshLambertMaterial({ map: planks }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), toon({ map: planks }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(X, 0, 5);
     s.add(floor);
@@ -313,18 +314,18 @@ export class MenuScene {
     const s = this.scene, X = PODIUM_X;
     const blocks: [number, number, number][] = [[0, 1.7, 0xffd23f], [-2.6, 1.15, 0xc9d1de], [2.6, 0.75, 0xe0a370]];
     for (const [x, h, c] of blocks) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, 2.2), new THREE.MeshLambertMaterial({ color: c }));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, 2.2), toon({ color: c }));
       b.position.set(X + x, h / 2, 0);
       b.castShadow = b.receiveShadow = true;
       s.add(b);
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 2.3), new THREE.MeshLambertMaterial({ color: new THREE.Color(c).multiplyScalar(0.8) }));
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 2.3), toon({ color: new THREE.Color(c).multiplyScalar(0.8) }));
       lip.position.set(X + x, h, 0);
       s.add(lip);
     }
-    this.podiumBack = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 1), new THREE.MeshLambertMaterial({ color: 0x2f6fe4 }));
+    this.podiumBack = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 1), toon({ color: 0x2f6fe4 }));
     this.podiumBack.position.set(X, 8, -6);
     s.add(this.podiumBack);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshLambertMaterial({ color: 0xb9c6d8 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), toon({ color: 0xb9c6d8 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(X, 0, 4);
     floor.receiveShadow = true;
@@ -353,7 +354,7 @@ export class MenuScene {
       this.scene.add(m.root);
       this.podiumCrew.push(m);
     });
-    (this.podiumBack.material as THREE.MeshLambertMaterial).color.setHex(entries[0]?.team === 1 ? 0xe0453b : 0x2f6fe4);
+    (this.podiumBack.material as THREE.MeshToonMaterial).color.setHex(entries[0]?.team === 1 ? 0xe0453b : 0x2f6fe4);
     this.setView('podium');
     for (const x of [-3, 0, 3]) this.vfx.confetti(new THREE.Vector3(PODIUM_X + x, 9, 1));
   }

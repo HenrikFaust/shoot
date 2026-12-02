@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from '../toon';
 import type { Actor } from '../actor';
 import type { Game } from '../Game';
 import type { Pickup } from '../pickups';
@@ -143,14 +144,14 @@ class CaptureFlag implements GameMode {
       home.x += team === 0 ? 3 : -3;
       const color = team === 0 ? 0x3b82f6 : 0xef4444;
       const mesh = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), toon({ color: 0xffffff }));
       pole.position.y = 1.6;
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshLambertMaterial({ color: 0xffd23f }));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), toon({ color: 0xffd23f }));
       top.position.y = 3.3;
       // thick cloth so it reads well from the top-down camera
-      const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.7), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.3 }));
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.7), toon({ color, emissive: color, emissiveIntensity: 0.3 }));
       cloth.position.set(0.86, 2.6, 0);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.25, 12), new THREE.MeshLambertMaterial({ color }));
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.25, 12), toon({ color }));
       base.position.y = 0.12;
       for (const m of [pole, top, cloth]) m.castShadow = true;
       mesh.add(pole, top, cloth, base);

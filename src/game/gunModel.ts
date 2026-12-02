@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import type { WeaponDef } from './weapons';
 import { model } from './assets';
 
@@ -6,11 +7,11 @@ import { model } from './assets';
 const GLB_YAW = Math.PI;
 
 const box = new THREE.BoxGeometry(1, 1, 1);
-const matCache = new Map<number, THREE.MeshLambertMaterial>();
+const matCache = new Map<number, THREE.MeshToonMaterial>();
 const mat = (c: number) => {
   let m = matCache.get(c);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color: c });
+    m = toon({ color: c });
     matCache.set(c, m);
   }
   return m;

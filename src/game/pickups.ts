@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 
 export type PickupKind = 'health' | 'armor' | 'money' | 'intel';
 
@@ -11,16 +12,18 @@ export interface Pickup {
   respawn: number;
   respawnAt: number;
   value: number;
+  /** time it (re)appeared, for the spring-in animation */
+  spawnT?: number;
 }
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const edges = new THREE.EdgesGeometry(box);
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.5 });
-const mats = new Map<number, THREE.MeshLambertMaterial>();
+const mats = new Map<number, THREE.MeshToonMaterial>();
 const mat = (c: number) => {
   let m = mats.get(c);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.15 });
+    m = toon({ color: c, emissive: c, emissiveIntensity: 0.15 });
     mats.set(c, m);
   }
   return m;
@@ -75,8 +78,12 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
   return g;
 }
 
+const elastic = (k: number) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k) * Math.cos(k * Math.PI * 3.3));
+
 export function animatePickup(p: Pickup, t: number): void {
   const item = p.mesh.userData.item as THREE.Object3D;
+  const k = p.spawnT === undefined ? 1 : Math.min(1, (t - p.spawnT) / 0.7);
+  p.mesh.scale.setScalar(Math.max(0.01, elastic(k)));
   item.rotation.y = t * 2;
   item.position.y = 0.8 + Math.sin(t * 3 + p.pos.x) * 0.15;
 }

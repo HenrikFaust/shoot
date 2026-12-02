@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import { WeaponDef, WeaponState } from './weapons';
 import { buildGun } from './gunModel';
 import type { BotBrain } from './bot';
@@ -38,7 +39,7 @@ export class CharacterModel {
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private gun = new THREE.Group();
-  private mats: THREE.MeshLambertMaterial[] = [];
+  private mats: THREE.MeshToonMaterial[] = [];
   private phase = 0;
   private recoil = 0;
   private flashT = 0;
@@ -46,6 +47,10 @@ export class CharacterModel {
   private gunLen = 1;
   /** menu / podium animation; 'none' = normal gameplay pose */
   gesture: Gesture = 'none';
+  /** set by the game each frame */
+  reloading = false;
+  private reloadBlend = 0;
+  private flinchT = 0;
   private gt = Math.random() * 10;
 
   constructor(teamColor: number, weapon: WeaponDef, lookIn: Look = randomLook(), scale = 1) {
@@ -149,7 +154,7 @@ export class CharacterModel {
         add(part(this.mat(0xe03b3b), 0.88, 0.1, 0.84, 0, 2.76, 0), part(this.mat(0xe03b3b), 0.08, 0.32, 0.06, 0.18, 2.6, -0.45), part(this.mat(0xe03b3b), 0.08, 0.28, 0.06, 0.06, 2.6, -0.45));
         break;
       case 'astronaut': {
-        const glass = new THREE.MeshLambertMaterial({ color: 0x2b4b7a, transparent: true, opacity: 0.55 });
+        const glass = toon({ color: 0x2b4b7a, transparent: true, opacity: 0.55 });
         this.mats.push(glass);
         add(part(this.mat(0xf1f4f8), 1.04, 1.02, 1.0, 0, 2.5, -0.02), part(glass, 0.8, 0.5, 0.05, 0, 2.5, 0.5, false));
         add(part(this.mat(0xff8a1f), 0.1, 0.1, 0.1, 0.4, 3.0, 0));
@@ -197,7 +202,7 @@ export class CharacterModel {
   }
 
   private mat(color: number) {
-    const m = new THREE.MeshLambertMaterial({ color });
+    const m = toon({ color });
     this.mats.push(m);
     return m;
   }
@@ -268,6 +273,11 @@ export class CharacterModel {
     }
   }
 
+  /** short lean-back when hit */
+  flinch(): void {
+    this.flinchT = 0.2;
+  }
+
   hitFlash(): void {
     this.flashT = 0.1;
   }
@@ -285,6 +295,29 @@ export class CharacterModel {
     this.armR.rotation.x = -Math.PI / 2 + this.recoil * 0.3;
     this.body.rotation.x = -this.recoil * 0.06;
     this.applyGesture(dt);
+    if (this.gesture !== 'none') return;
+    // walking: body rolls side to side, free arm swings
+    const walk = Math.min(1, speed01);
+    this.body.rotation.z = Math.sin(this.phase) * 0.07 * walk;
+    this.armL.rotation.x += Math.sin(this.phase) * 0.25 * walk;
+    // reloading: gun tips down, free hand reaches for the magazine
+    this.reloadBlend += ((this.reloading ? 1 : 0) - this.reloadBlend) * Math.min(1, dt * 12);
+    if (this.reloadBlend > 0.01) {
+      const r = this.reloadBlend;
+      this.gun.rotation.x = 0.7 * r;
+      this.gun.rotation.z = Math.sin(this.gt * 10) * 0.15 * r;
+      this.armR.rotation.x += 0.5 * r;
+      this.armL.rotation.set(-Math.PI / 2 + 0.6 * r, 0, -0.45 - 0.5 * r);
+    }
+    // hit flinch: lean back and squash
+    if (this.flinchT > 0) {
+      this.flinchT -= dt;
+      const f = Math.max(0, this.flinchT / 0.2);
+      this.body.rotation.x -= 0.35 * f;
+      this.body.scale.set(1 + 0.08 * f, 1 - 0.08 * f, 1 + 0.08 * f);
+    } else {
+      this.body.scale.set(1, 1, 1);
+    }
 
     this.flashT -= dt;
     const on = this.flashT > 0;

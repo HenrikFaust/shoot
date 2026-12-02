@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import { GameMap } from './map';
 import { Actor, GUN_Y, RADIUS, TEAM_COLORS } from './actor';
 import { BotBrain, DIFFICULTIES, Difficulty, angleDiff } from './bot';
@@ -40,6 +41,9 @@ export interface GameSettings {
   damageNumbers: boolean;
   minimap: boolean;
   shadows: boolean;
+  /** 0 = off, 1 = strong (touch aiming) */
+  aimAssist?: number;
+  vibrate?: boolean;
 }
 
 const STREAK_NAMES: Record<number, string> = { 3: 'KILL-SERIE', 5: 'NICHT ZU STOPPEN', 8: 'UNAUFHALTSAM', 12: 'LEGENDÄR' };
@@ -133,6 +137,8 @@ export class Game {
   private streak = 0;
   private multi = 0;
   private multiAt = 0;
+  /** brief freeze-frame on kills */
+  private hitstop = 0;
   readonly pickups: Pickup[] = [];
   readonly difficultyId: string;
   private camTarget = new THREE.Vector3();
@@ -230,7 +236,11 @@ export class Game {
   frame(dtReal: number): void {
     dtReal = Math.min(dtReal, 0.05);
     if (!this.paused && !this.finished) {
-      const dt = dtReal * this.timeScale;
+      let dt = dtReal * this.timeScale;
+      if (this.hitstop > 0) {
+        this.hitstop -= dtReal;
+        dt *= 0.05;
+      }
       this.time += dt;
       this.update(dt, dtReal);
     }
@@ -251,6 +261,7 @@ export class Game {
     this.updateProjectiles(dt);
     this.updatePickups();
     this.map.updateBushes(this.time, dt, this.actors, this.player);
+    this.map.updateCrates(this.time, dt);
     this.updateGrenades(dt);
     this.fx.update(dt);
     this.vfx.update(dt);
@@ -293,7 +304,7 @@ export class Game {
     if (inp.aimActive) {
       const len = inp.aimStick.length();
       if (len > 0.15) {
-        p.facing = this.aimAssist(p, Math.atan2(inp.aimStick.x, inp.aimStick.y), 0.22);
+        p.facing = this.aimAssist(p, Math.atan2(inp.aimStick.x, inp.aimStick.y), 0.04 + 0.36 * (this.settings.aimAssist ?? 0.5));
         p.wantFire = len > 0.55;
       }
     } else if (inp.isTouch && !inp.mouseActive) {
@@ -418,6 +429,7 @@ export class Game {
     a.model.root.position.copy(a.pos);
     a.model.root.rotation.y = a.facing;
     const speed01 = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
+    a.model.reloading = w.isReloading();
     a.model.update(dt, speed01);
     if (a.isPlayer && speed01 > 0.35) {
       this.stepT -= dt * speed01;
@@ -560,12 +572,15 @@ export class Game {
         for (const o of this.actors) {
           if (!o.alive || o.team === p.owner.team || p.hit?.has(o)) continue;
           const dx = o.pos.x - p.x, dz = o.pos.z - p.z;
-          if (dx * dx + dz * dz < hitR2) {
-            this.fx.sparks(p.x, GUN_Y, p.z, 0xffffff, 4);
+          const d2 = dx * dx + dz * dz;
+          if (d2 < hitR2) {
+            // dead-centre hits are crits: +50 % damage
+            const crit = d2 < 0.32 * 0.32 && !p.def.explode && p.def.pellets === 1;
+            this.fx.sparks(p.x, GUN_Y, p.z, crit ? 0xffd23f : 0xffffff, crit ? 8 : 4);
             if (p.def.explode) {
               this.explode(o.pos, p.def.explode, p.damage, p.owner);
             } else {
-              this.damage(o, p.damage, p.owner, p.dx * (1 + (p.def.knock ?? 0)), p.dz * (1 + (p.def.knock ?? 0)));
+              this.damage(o, p.damage * (crit ? 1.5 : 1), p.owner, p.dx * (1 + (p.def.knock ?? 0)), p.dz * (1 + (p.def.knock ?? 0)), crit);
               if (p.def.slow) o.slowUntil = this.time + 1;
             }
             if (p.hit) {
@@ -648,7 +663,7 @@ export class Game {
       case 'grenade': {
         const t = this.nearestVisibleEnemy(a, 16);
         const to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + fx * 10, 0, a.pos.z + fz * 10);
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshLambertMaterial({ color: 0x3a4a2a }));
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), toon({ color: 0x3a4a2a }));
         mesh.castShadow = true;
         this.scene.add(mesh);
         this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a });
@@ -715,6 +730,11 @@ export class Game {
     this.settings = { ...s };
     this.sun.castShadow = s.shadows;
     this.hud.showMinimap(s.minimap);
+  }
+
+  /** Phone vibration (Android; iOS Safari ignores it). */
+  private buzz(pattern: number | number[]): void {
+    if (this.settings.vibrate !== false && this.input.isTouch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(pattern);
   }
 
   private addShake(v: number): void {
@@ -817,6 +837,7 @@ export class Game {
         if (p.respawn > 0 && this.time >= p.respawnAt) {
           p.active = true;
           p.mesh.visible = true;
+          p.spawnT = this.time;
         }
         continue;
       }
@@ -894,7 +915,7 @@ export class Game {
     this.sfx.kill();
   }
 
-  private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number): void {
+  private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number, crit = false): void {
     if (!v.alive || this.time < v.invulnUntil) return;
     // the vest soaks damage first
     const soak = Math.min(v.armor, amount);
@@ -902,16 +923,19 @@ export class Game {
     v.hp -= amount - soak;
     if (by !== v && by.alive) by.superCharge = Math.min(1, by.superCharge + amount / by.weapon.def.superCost);
     v.model.hitFlash();
+    v.model.flinch();
     v.vel.x += dx * 3;
     v.vel.z += dz * 3;
     if (by.isPlayer) {
-      if (this.settings.damageNumbers) this.hud.damageNumber(v.pos, amount, v.hp <= 0);
+      if (this.settings.damageNumbers) this.hud.damageNumber(v.pos, amount, v.hp <= 0, crit);
       this.hud.hitMarker();
-      this.sfx.hit();
+      if (crit) this.sfx.crit();
+      else this.sfx.hit();
     }
     if (v.isPlayer) {
       this.hud.hurt();
       this.addShake(0.35);
+      this.buzz(35);
       this.sfx.hurt();
     }
     v.brain?.alert(by.pos);
@@ -938,6 +962,8 @@ export class Game {
       this.sfx.kill();
       this.addShake(0.25);
       this.countStreak();
+      this.hitstop = 0.07;
+      this.buzz([25, 40, 45]);
     }
   }
 

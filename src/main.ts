@@ -424,6 +424,8 @@ function openSettings() {
   ($('setMinimap') as HTMLInputElement).checked = settings.minimap;
   ($('setQuality') as HTMLSelectElement).value = String(settings.quality);
   ($('setPost') as HTMLInputElement).checked = settings.post;
+  ($('setAim') as HTMLInputElement).value = String(settings.aimAssist);
+  ($('setVibrate') as HTMLInputElement).checked = settings.vibrate;
   $('settings').classList.remove('hidden');
   popIn('settings');
 }
@@ -436,11 +438,13 @@ function readSettings() {
   settings.minimap = ($('setMinimap') as HTMLInputElement).checked;
   settings.quality = Number(($('setQuality') as HTMLSelectElement).value);
   settings.post = ($('setPost') as HTMLInputElement).checked;
+  settings.aimAssist = Number(($('setAim') as HTMLInputElement).value);
+  settings.vibrate = ($('setVibrate') as HTMLInputElement).checked;
   applySettings();
   game?.applySettings(settings);
   persist();
 }
-for (const id of ['setMusic', 'setSfx', 'setShadows', 'setShake', 'setDmg', 'setMinimap', 'setQuality', 'setPost']) {
+for (const id of ['setMusic', 'setSfx', 'setShadows', 'setShake', 'setDmg', 'setMinimap', 'setQuality', 'setPost', 'setAim', 'setVibrate']) {
   $(id).addEventListener('input', readSettings);
 }
 $('settingsBtn').addEventListener('click', () => { sfx.unlock(); openSettings(); });
@@ -634,12 +638,58 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   hud.show();
   lastMatch = { opts, mission, returnTo };
   game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look }, onEnd);
+  if (opts.mode !== 'range') playIntro(game, opts, mission);
   game.renderFn = (s, c, d) => {
     postfx.focus = 0;
     postfx.render(s, c, d);
   };
   sfx.music.play(opts.mode === 'range' ? 'off' : 'battle');
   resize();
+}
+
+const TIPS = [
+  'Büsche verstecken dich, bis du schießt oder jemand direkt neben dir steht.',
+  'Treffer genau in die Mitte sind Volltreffer und machen 50 % mehr Schaden.',
+  'Sprungpads werfen dich quer über die Map. In der Luft kannst du schießen.',
+  'Deine Superfähigkeit lädt sich durch Treffer auf. Auslösen mit E.',
+  'Kisten lassen sich zerschießen und öffnen neue Wege.',
+  'Westen fangen 50 Schaden ab, bevor es an dein Leben geht.',
+  'Raschelnde Büsche verraten, dass sich dort jemand bewegt.',
+];
+let introRunning = false;
+
+/** CoD-style versus screen: map, both teams, a tip, then the match starts. */
+function playIntro(g: Game, opts: MatchOptions, mission: Mission | null) {
+  introRunning = true;
+  g.paused = true;
+  hud.hide();
+  const mode = MODES.find((m) => m.id === opts.mode);
+  $('miMode').textContent = mission ? `Mission · ${mission.name}` : mode?.name ?? '';
+  $('miMap').textContent = mapById(opts.map).name;
+  const names = (team: 0 | 1) => g.actors.filter((a) => a.team === team)
+    .map((a) => `<span class="${a.isPlayer ? 'me' : ''}">${esc(a.name)}</span>`).join('');
+  $('miBlue').innerHTML = names(0);
+  $('miRed').innerHTML = names(1) || '<span>Rote Ziegel-Bande</span>';
+  $('miTip').textContent = `Tipp: ${TIPS[(Math.random() * TIPS.length) | 0]}`;
+  $('matchIntro').classList.remove('hidden');
+  sfx.streak(2);
+  const tl = gsap.timeline({
+    onComplete: () => {
+      $('matchIntro').classList.add('hidden');
+      introRunning = false;
+      if (game === g) {
+        g.paused = false;
+        hud.show();
+      }
+    },
+  });
+  tl.fromTo('#matchIntro', { opacity: 0 }, { opacity: 1, duration: 0.25 })
+    .fromTo('.mi-top', { y: -40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: 'back.out(1.6)' }, 0.1)
+    .fromTo('.mi-team.blue', { x: -120, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }, 0.2)
+    .fromTo('.mi-team.red', { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }, 0.2)
+    .fromTo('.mi-vs', { scale: 3, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(2.2)' }, 0.45)
+    .fromTo('#miBarFill', { width: '0%' }, { width: '100%', duration: 2.1, ease: 'none' }, 0.3)
+    .to('#matchIntro', { opacity: 0, duration: 0.25 }, 2.4);
 }
 
 function onEnd(r: MatchResult) {
@@ -715,6 +765,7 @@ function setPaused(p: boolean) {
 }
 
 input.onPause = () => {
+  if (introRunning) return;
   if (game && $('end').classList.contains('hidden')) setPaused(!game.paused);
 };
 $('pauseBtn').addEventListener('click', () => setPaused(true));
@@ -723,7 +774,7 @@ $('quitBtn').addEventListener('click', leaveMatch);
 $('againBtn').addEventListener('click', () => lastMatch && startMatch(lastMatch.opts, lastMatch.mission, lastMatch.returnTo));
 $('menuBtn').addEventListener('click', leaveMatch);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game && !game.paused && $('end').classList.contains('hidden')) setPaused(true);
+  if (document.hidden && game && !game.paused && !introRunning && $('end').classList.contains('hidden')) setPaused(true);
 });
 
 // ---------------------------------------------------------------- loop

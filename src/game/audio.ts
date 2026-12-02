@@ -138,6 +138,13 @@ export class Sfx {
     this.sample('hit', 0.35);
   }
 
+  /** bright double ping for dead-centre hits */
+  crit(): void {
+    this.tone('square', 1800, 1500, 0.06, 0.05);
+    this.tone('triangle', 2400, 2200, 0.05, 0.06, 0.04);
+    this.sample('hit', 0.4);
+  }
+
   kill(): void {
     if (!this.sample('kill', 0.3, 0)) {
       this.tone('sine', 880, 880, 0.22, 0.12);

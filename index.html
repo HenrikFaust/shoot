@@ -15,7 +15,7 @@
   <body>
     <div id="app">
       <canvas id="view"></canvas>
-      <div id="loading"><b>SHOOTERS SHOOT</b><div class="lbar"><div id="loadingBar"></div></div></div>
+      <div id="loading"><svg class="logo-big" viewBox="0 0 300 150" aria-label="Shooters Shoot"><g transform="translate(118 0) scale(1.45)"><g transform="rotate(-8 22 22)"><rect x="4" y="4" width="36" height="36" rx="9" fill="#ff7a1a" stroke="#141a26" stroke-width="3.5"/><circle cx="22" cy="22" r="9" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M22 8v8M22 28v8M8 22h8M28 22h8" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="22" cy="22" r="2.5" fill="#fff"/></g></g><text x="150" y="104" text-anchor="middle" font-family="Black Ops One, Impact, sans-serif" font-size="40" fill="#fff" stroke="#141a26" stroke-width="7" paint-order="stroke" letter-spacing="2">SHOOTERS</text><text x="150" y="142" text-anchor="middle" font-family="Black Ops One, Impact, sans-serif" font-size="40" fill="#ff7a1a" stroke="#141a26" stroke-width="7" paint-order="stroke" letter-spacing="2">SHOOT</text></svg><div class="lbar"><div id="loadingBar"></div></div></div>
 
       <div id="hud" class="hidden">
         <div id="touch">
@@ -51,7 +51,7 @@
       <!-- Menü-Rahmen (CoD-Stil): Reiter oben, Inhalte darunter -->
       <div id="shell" class="overlay">
         <header class="topnav">
-          <div class="logo-s">SHOOTERS<span>SHOOT</span></div>
+          <div class="logo-s"><svg class="logo-svg" viewBox="0 0 290 44" aria-label="Shooters Shoot"><g transform="rotate(-8 22 22)"><rect x="4" y="4" width="36" height="36" rx="9" fill="#ff7a1a" stroke="#141a26" stroke-width="3.5"/><circle cx="22" cy="22" r="9" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M22 8v8M22 28v8M8 22h8M28 22h8" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="22" cy="22" r="2.5" fill="#fff"/></g><text x="50" y="31" font-family="Black Ops One, Impact, sans-serif" font-size="23" fill="#fff" stroke="#141a26" stroke-width="5" paint-order="stroke" letter-spacing="1">SHOOTERS <tspan fill="#ff7a1a">SHOOT</tspan></text></svg></div>
           <nav class="tabs">
             <button class="tab" data-go="home">Spielen</button>
             <button class="tab" data-go="campaign">Kampagne</button>
@@ -158,6 +158,17 @@
         </div>
       </div>
 
+      <div id="matchIntro" class="hidden">
+        <div class="mi-top"><small id="miMode"></small><b id="miMap"></b></div>
+        <div class="mi-teams">
+          <div class="mi-team blue"><small>Team Blau</small><div id="miBlue"></div></div>
+          <div class="mi-vs">VS</div>
+          <div class="mi-team red"><small>Team Rot</small><div id="miRed"></div></div>
+        </div>
+        <div class="mi-tip" id="miTip"></div>
+        <div class="mi-bar"><div id="miBarFill"></div></div>
+      </div>
+
       <div id="settings" class="screen dim hidden">
         <div class="panel settings">
           <h1>EINSTELLUNGEN</h1>
@@ -168,6 +179,8 @@
           <label class="set"><span>Bildschirmwackeln</span><input type="checkbox" id="setShake"></label>
           <label class="set"><span>Schadenszahlen</span><input type="checkbox" id="setDmg"></label>
           <label class="set"><span>Minimap</span><input type="checkbox" id="setMinimap"></label>
+          <label class="set"><span>Zielhilfe (Handy)</span><input type="range" id="setAim" min="0" max="1" step="0.1"></label>
+          <label class="set"><span>Vibration</span><input type="checkbox" id="setVibrate"></label>
           <label class="set"><span>Grafik</span><select id="setQuality"><option value="1">Scharf</option><option value="0.75">Schnell</option><option value="0.5">Sehr schnell</option></select></label>
           <button class="cta" id="settingsClose">FERTIG</button>
         </div>

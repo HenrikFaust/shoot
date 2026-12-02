@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { addOutlines, toon } from './toon';
 
 /** Kenney CC0 models in public/models (see LICENSE-kenney.txt). */
 const MODELS: Record<string, string> = {
@@ -64,16 +65,15 @@ export async function loadAssets(onProgress?: (done: number, total: number) => v
         if (m.isMesh) {
           m.castShadow = true;
           m.receiveShadow = true;
-          // glTF defaults to fully metallic; without an env map that renders almost black
-          for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+          // swap the PBR materials for cel-shaded ones (keeps the Kenney colour atlas)
+          const swap = (mat: THREE.Material) => {
             const st = mat as THREE.MeshStandardMaterial;
-            if (st.isMeshStandardMaterial) {
-              st.metalness = 0;
-              st.roughness = Math.max(st.roughness, 0.7);
-            }
-          }
+            return toon({ map: st.map ?? null, color: st.color ?? new THREE.Color(0xffffff), transparent: st.transparent, opacity: st.opacity });
+          };
+          m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
         }
       });
+      addOutlines(gltf.scene);
       cache.set(k, gltf.scene);
     } catch {
       /* missing model: callers fall back to blocky geometry */
