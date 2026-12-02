@@ -33,6 +33,7 @@
           <div class="score red" id="scoreB">0</div>
         </div>
         <div id="goal"></div>
+        <div id="weaponSwitch" class="hidden"></div>
         <canvas id="minimap"></canvas>
         <div id="streak"></div>
         <div id="killfeed"></div>
@@ -47,6 +48,7 @@
         <div id="floaters"></div>
         <div id="crosshair"></div>
         <div id="vignette"></div>
+        <div id="poisonFx"></div>
       </div>
 
       <!-- Menü-Rahmen (CoD-Stil): Reiter oben, Inhalte darunter -->
@@ -122,12 +124,16 @@
         </section>
 
         <section class="pane" id="pane-armory">
-          <div class="subbar">
-            <span>Weapons for</span>
+          <div class="arm-side">
             <div class="seg-s" id="armoryCtx"></div>
-            <span class="hint-s" id="armoryHint">Tap a weapon</span>
+            <div class="lbl">Loadout</div>
+            <button class="lo-slot" id="loPrimary"></button>
+            <button class="lo-slot" id="loSecondary"></button>
           </div>
-          <div id="rackLabels"></div>
+          <div class="arm-main">
+            <div class="arm-filter" id="armFilter"></div>
+            <div class="arm-grid" id="armGrid"></div>
+          </div>
         </section>
 
         <section class="pane" id="pane-pass">
@@ -178,11 +184,12 @@
         </div>
       </div>
 
-      <div id="rotateHint" class="hidden">
-        <div class="rh-phone"></div>
-        <b>Turn your phone sideways</b>
-        <small>Shooters Shoot plays best in landscape</small>
-        <button class="ghost" id="rotateDismiss">Play upright anyway</button>
+      <div id="emoteBubble"></div>
+
+      <div id="replayBar" class="hidden">
+        <div class="rb-top"><span class="rb-tag">● REPLAY</span><b id="rbTitle"></b><small id="rbSub"></small></div>
+        <div id="rbKill"></div>
+        <button id="rbSkip">Skip ›</button>
       </div>
 
       <div id="pause" class="screen dim hidden">
@@ -243,6 +250,8 @@
             <div class="campOnly"><small>XP</small><b id="endXp">+0</b></div>
           </div>
           <div id="levelUp" class="hidden">RANK UP!</div>
+          <div id="endMvp" class="mvp hidden"></div>
+          <div id="endBoard" class="board hidden"></div>
           <div class="endpass" id="endPass"></div>
           <button class="cta" id="againBtn">PLAY AGAIN</button>
           <button class="ghost" id="menuBtn">Back to menu</button>

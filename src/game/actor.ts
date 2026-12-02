@@ -422,6 +422,23 @@ export class Actor {
   wantFire = false;
   wantReload = false;
   weapon: WeaponState;
+  /** primary and secondary; `weapon` is the one in hand */
+  loadout: WeaponState[];
+  slot = 0;
+  /** no shooting while the new weapon comes up */
+  swapReadyAt = 0;
+  /** remaining shots of a burst and when the next one fires */
+  burstLeft = 0;
+  burstAt = 0;
+  /** Adrenaline super: run faster until */
+  speedUntil = 0;
+  /** who fights whom: same squad = friends (Showdown has 5 squads, other modes squad = team) */
+  squad: number;
+  /** collected power cubes (Showdown): +10% damage and +10 max HP each */
+  power = 0;
+  /** match stats for the MVP screen */
+  damageDealt = 0;
+  bestMulti = 0;
   readonly model: CharacterModel;
   readonly hpBar: HpBar;
   brain: BotBrain | null = null;
@@ -429,6 +446,8 @@ export class Actor {
 
   constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1, look?: Look) {
     this.weapon = new WeaponState(weapon, weaponLevel);
+    this.loadout = [this.weapon];
+    this.squad = team;
     this.look = look ?? randomLook();
     this.model = new CharacterModel(TEAM_COLORS[team], weapon, this.look);
     this.hpBar = new HpBar(TEAM_COLORS[team]);

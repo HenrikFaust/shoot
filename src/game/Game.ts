@@ -14,14 +14,18 @@ import { Pickup, PickupKind, animatePickup, buildPickupMesh, showRespawn } from 
 import { Minimap } from '../ui/minimap';
 import type { Look } from './looks';
 import { Vfx } from './vfx';
+import { BestPlay, Recorder } from './replay';
 
 export interface MatchOptions {
   mode: string;
   map: string;
   difficulty: string;
   weapon: string;
+  /** second weapon, swapped with 1/2 or the switcher at the top */
+  secondary?: string;
   /** campaign upgrades; quick play uses the defaults */
   weaponLevel?: number;
+  secondaryLevel?: number;
   maxHp?: number;
   speedMul?: number;
   /** show money popups (campaign only) */
@@ -61,6 +65,23 @@ export interface MatchResult {
   time: number;
   allMoney: boolean;
   stats: PlayerStats;
+  /** everyone, best first; board[0] is the MVP */
+  board: BoardRow[];
+  /** Showdown finishing place */
+  placement?: number;
+}
+
+/** one line of the end-of-match scoreboard */
+export interface BoardRow {
+  name: string;
+  team: 0 | 1;
+  kills: number;
+  deaths: number;
+  damage: number;
+  score: number;
+  isPlayer: boolean;
+  weapon: string;
+  look: Look;
 }
 
 export interface PlayerStats {
@@ -112,6 +133,8 @@ interface Grenade {
 
 /** flight time of a thrown grenade: long enough to react to the warning circle */
 const GRENADE_FLIGHT = 0.95;
+/** furthest a dragged grenade lands */
+const GRENADE_RANGE = 13;
 
 function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
@@ -166,9 +189,18 @@ export class Game {
   private multiAt = 0;
   /** brief freeze-frame on kills */
   private hitstop = 0;
+  private rec = new Recorder();
+  private replay: (BestPlay & { t: number; shotI: number; boomI: number; killI: number; shown: number; tracers: { mesh: THREE.Mesh; x: number; z: number; dx: number; dz: number; speed: number; life: number; owner: number }[] }) | null = null;
   readonly pickups: Pickup[] = [];
   readonly difficultyId: string;
   private camTarget = new THREE.Vector3();
+  /** touch: the hero keeps looking where you last aimed for a while */
+  private lastAimAt = -99;
+  private grenadeDir: THREE.Vector2 | null = null;
+  private aimGuide = new THREE.Group();
+  private aimStrip!: THREE.Mesh;
+  private throwRing!: THREE.Mesh;
+  private throwDots: THREE.Mesh[] = [];
   private raycaster = new THREE.Raycaster();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GUN_Y);
   private v3 = new THREE.Vector3();
@@ -193,7 +225,7 @@ export class Game {
     this.vfx = new Vfx(this.scene);
 
     const names = shuffle([...BOT_NAMES]);
-    const sizes = [opts.blue ?? TEAM_SIZE, opts.red ?? TEAM_SIZE];
+    const sizes = this.mode.teamSizes ?? [opts.blue ?? TEAM_SIZE, opts.red ?? TEAM_SIZE];
     for (let team = 0; team < 2; team++) {
       for (let i = 0; i < sizes[team]; i++) {
         const isPlayer = team === 0 && i === 0;
@@ -204,6 +236,9 @@ export class Game {
         if (isPlayer) {
           a.maxHp = opts.maxHp ?? 100;
           a.speedMul = opts.speedMul ?? 1;
+          if (opts.secondary && opts.secondary !== opts.weapon) {
+            a.loadout = [a.weapon, new WeaponState(weaponById(opts.secondary), opts.secondaryLevel ?? opts.weaponLevel ?? 1)];
+          }
         } else {
           a.brain = new BotBrain(a, this.difficulty);
         }
@@ -226,10 +261,11 @@ export class Game {
     );
     this.playerRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.playerRing);
+    this.buildAimGuide();
 
     this.camTarget.copy(this.player.pos);
     this.hud.reset();
-    this.hud.setWeapon(this.player.weapon.def.name);
+    this.hud.setLoadout(this.player.loadout.map((w) => w.def), this.player.slot);
     this.hud.banner(this.mode.name, this.mode.goalText, 2.2);
     this.minimap = new Minimap(this.hud.minimapCanvas, this);
     this.hud.showMinimap(this.settings.minimap);
@@ -265,6 +301,12 @@ export class Game {
   /** Called once per animation frame. */
   frame(dtReal: number): void {
     dtReal = Math.min(dtReal, 0.05);
+    if (this.replay) {
+      this.updateReplay(dtReal);
+      if (this.renderFn) this.renderFn(this.scene, this.camera, dtReal);
+      else this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (!this.paused && !this.finished) {
       let dt = dtReal * this.timeScale;
       if (this.hitstop > 0) {
@@ -284,7 +326,8 @@ export class Game {
 
   private update(dt: number, dtReal: number): void {
     const now = this.time;
-    this.handlePlayerInput(now);
+    this.handlePlayerInput(now, dtReal);
+    this.updateAimGuide();
     for (const a of this.actors) this.updateActor(a, dt, now);
     this.separate();
     this.updateVisibility();
@@ -293,6 +336,7 @@ export class Game {
     this.map.updateBushes(this.time, dt, this.actors, this.player);
     this.map.updateCrates(this.time, dt);
     this.map.updateScenery(this.time, dt);
+    if (this.map.powerBoxes.size) this.map.updatePowerBoxes(dt, this.time, this.camera);
     this.updateGrenades(dt);
     for (let i = this.later.length - 1; i >= 0; i--) {
       if (now < this.later[i].at) continue;
@@ -322,31 +366,57 @@ export class Game {
       if (this.endTimer <= 0) this.finish();
     }
     this.updateHud(now);
+    this.rec.record(this.time, this.actors);
   }
 
   // ---------------------------------------------------------------- player
 
-  private handlePlayerInput(now: number): void {
+  private handlePlayerInput(now: number, dt: number): void {
     const p = this.player, inp = this.input;
     p.move.copy(inp.readMove(this.v2));
     p.wantFire = false;
     if (inp.consumeReload()) p.wantReload = true;
-    if (inp.consumeSuper() && p.alive) p.wantSuper = true;
-    if (inp.consumeGrenade() && p.alive) p.wantGrenade = true;
+    const sw = inp.consumeSwap();
+    if (sw >= 0 && p.alive && (sw === 2 || sw !== p.slot)) this.swapWeapon(p, now);
+    if (inp.consumeSuper() && p.alive) {
+      p.wantSuper = true;
+      const v = inp.takeAim('super');
+      if (v) p.facing = Math.atan2(v.x, v.y);
+      else if (inp.isTouch && !inp.mouseActive) {
+        // tapped: aim at the closest enemy like Brawl Stars does
+        const t = this.nearestVisibleEnemy(p, 16);
+        if (t) p.facing = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z);
+      }
+      this.lastAimAt = now;
+    }
+    if (inp.consumeGrenade() && p.alive) {
+      p.wantGrenade = true;
+      this.grenadeDir = inp.takeAim('grenade');
+    }
     if (!p.alive || this.endTimer >= 0) {
       p.move.set(0, 0);
       inp.consumeTapFire();
       return;
     }
 
-    if (inp.aimActive) {
+    const btn = inp.btnAim.grenade.active ? inp.btnAim.grenade : inp.btnAim.super.active ? inp.btnAim.super : null;
+    if (btn && btn.v.length() > 0.2) {
+      // dragging the grenade or super button turns the hero towards the aim
+      p.facing = Math.atan2(btn.v.x, btn.v.y);
+      this.lastAimAt = now;
+    } else if (inp.aimActive) {
       const len = inp.aimStick.length();
       if (len > 0.15) {
         p.facing = this.aimAssist(p, Math.atan2(inp.aimStick.x, inp.aimStick.y), 0.04 + 0.36 * (this.settings.aimAssist ?? 0.5));
         p.wantFire = len > 0.55;
+        this.lastAimAt = now;
       }
     } else if (inp.isTouch && !inp.mouseActive) {
-      if (p.move.lengthSq() > 0.01) p.facing = Math.atan2(p.move.x, p.move.y);
+      // keep looking where you aimed; only after a pause turn smoothly to the walking direction
+      if (p.move.lengthSq() > 0.01 && now - this.lastAimAt > 2.5) {
+        const target = Math.atan2(p.move.x, p.move.y);
+        p.facing += angleDiff(p.facing, target) * (1 - Math.exp(-10 * dt));
+      }
     } else if (inp.mouseActive) {
       this.raycaster.setFromCamera(inp.mouseNdc(this.v2), this.camera);
       if (this.raycaster.ray.intersectPlane(this.aimPlane, this.v3)) {
@@ -359,6 +429,7 @@ export class Game {
     if (inp.consumeTapFire()) {
       const t = this.nearestVisibleEnemy(p, p.weapon.def.range);
       if (t) p.facing = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z);
+      this.lastAimAt = now;
       this.tryFire(p, now);
     }
   }
@@ -367,7 +438,7 @@ export class Game {
   private aimAssist(p: Actor, ang: number, cone: number): number {
     let best = ang, bestD = cone;
     for (const o of this.actors) {
-      if (!o.alive || o.team === p.team || !o.visible[p.team]) continue;
+      if (!o.alive || o.squad === p.squad || !o.visible[p.team]) continue;
       const dist = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
       if (dist > p.weapon.def.range) continue;
       const a = Math.atan2(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
@@ -383,7 +454,7 @@ export class Game {
   private nearestVisibleEnemy(p: Actor, range: number): Actor | null {
     let best: Actor | null = null, bestD = range;
     for (const o of this.actors) {
-      if (!o.alive || o.team === p.team || !o.visible[p.team]) continue;
+      if (!o.alive || o.squad === p.squad || !o.visible[p.team]) continue;
       const dist = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
       if (dist < bestD && this.map.lineOfSight(p.pos.x, p.pos.z, o.pos.x, o.pos.z)) {
         best = o;
@@ -412,7 +483,10 @@ export class Game {
       if (now >= a.respawnAt && this.endTimer < 0 && this.mode.canRespawn(this, a)) this.respawn(a, false);
       return;
     }
-    if (a.brain) a.brain.update(dt, now, this);
+    if (a.brain) {
+      a.brain.update(dt, now, this);
+      this.mode.botAssist?.(this, a);
+    }
     a.jumpCooldown = Math.max(0, a.jumpCooldown - dt);
     if (a.jump) {
       this.updateJump(a, dt, now);
@@ -420,7 +494,7 @@ export class Game {
     }
 
     const w = a.weapon;
-    const speed = BASE_SPEED * a.speedMul * (a.brain ? a.brain.d.speedMul : 1) * w.def.moveMul * (w.isReloading() ? 0.85 : 1) * (now < a.slowUntil ? 0.6 : 1);
+    const speed = BASE_SPEED * a.speedMul * (a.brain ? a.brain.d.speedMul : 1) * w.def.moveMul * (w.isReloading() ? 0.85 : 1) * (now < a.slowUntil ? 0.6 : 1) * (now < a.speedUntil ? 1.4 : 1);
     let mx = a.move.x, mz = a.move.y;
     const l = Math.hypot(mx, mz);
     if (l > 1) {
@@ -478,6 +552,14 @@ export class Game {
     }
     if (w.ammo === 0 && w.startReload(now) && a.isPlayer) this.sfx.reload();
     if (a.wantFire) this.tryFire(a, now);
+    if (a.burstLeft > 0 && now >= a.burstAt) {
+      a.burstLeft--;
+      a.burstAt = now + 0.075;
+      if (w.ammo > 0 && !w.isReloading()) {
+        if (!w.freeAmmo) w.ammo--;
+        this.shoot(a, now);
+      }
+    }
 
     a.model.root.position.copy(a.pos);
     a.model.root.rotation.y = a.facing;
@@ -521,7 +603,7 @@ export class Game {
     for (const s of this.map.spawns[a.team]) {
       let minD = 999;
       for (const o of this.actors) {
-        if (o.alive && o.team !== a.team && o !== a) minD = Math.min(minD, o.pos.distanceTo(s));
+        if (o.alive && o.squad !== a.squad && o !== a) minD = Math.min(minD, o.pos.distanceTo(s));
       }
       const score = minD + Math.random() * 6;
       if (score > bestScore) {
@@ -537,7 +619,8 @@ export class Game {
     a.grenades = Math.min(a.grenades, 1);
     a.alive = true;
     a.invulnUntil = initial ? 0 : this.time + 1.5;
-    a.weapon.refill();
+    for (const w of a.loadout) w.refill();
+    a.burstLeft = 0;
     a.facing = a.team === 0 ? Math.PI / 2 : -Math.PI / 2;
     a.model.root.visible = true;
     a.model.root.position.copy(a.pos);
@@ -550,8 +633,33 @@ export class Game {
 
   private tryFire(a: Actor, now: number): void {
     const w = a.weapon;
-    if (!w.canFire(now)) return;
+    if (now < a.swapReadyAt || a.burstLeft > 0 || !w.canFire(now)) return;
     w.fire(now);
+    this.shoot(a, now);
+    if (w.def.burst) {
+      a.burstLeft = w.def.burst - 1;
+      a.burstAt = now + 0.075;
+    }
+  }
+
+  /** Swap between primary and secondary. */
+  swapWeapon(a: Actor, now: number): void {
+    if (a.loadout.length < 2) return;
+    a.weapon.cancelReload();
+    a.burstLeft = 0;
+    a.slot = 1 - a.slot;
+    a.weapon = a.loadout[a.slot];
+    a.swapReadyAt = now + 0.28;
+    a.model.setWeapon(a.weapon.def, a.isPlayer ? this.skins[a.weapon.def.id] : undefined);
+    if (a.isPlayer) {
+      this.sfx.swap();
+      this.hud.setLoadout(a.loadout.map((x) => x.def), a.slot);
+    }
+  }
+
+  /** One trigger pull worth of bullets (all pellets). */
+  private shoot(a: Actor, now: number): void {
+    const w = a.weapon;
     a.lastShot = now;
     const def = w.def;
     const f = a.facing, sx = Math.sin(f), sz = Math.cos(f);
@@ -565,7 +673,7 @@ export class Game {
     const moving = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
     const spread = def.spread * (1 + moving * 0.6) * (now < a.rapidUntil ? 0.15 : 1);
     for (let i = 0; i < def.pellets; i++) {
-      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul * (now < a.rapidUntil ? 1.3 : 1));
+      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul * (now < a.rapidUntil ? 1.3 : 1) * (1 + a.power * 0.1));
     }
     this.fx.muzzle(mx, GUN_Y, mz, f, def.color);
     a.model.kick();
@@ -593,6 +701,7 @@ export class Game {
     mesh.position.set(x, GUN_Y, z);
     mesh.visible = true;
     if (!mesh.parent) this.scene.add(mesh);
+    this.rec.shots.push({ t: this.time, x, z, ang, color: def.color, speed: def.speed, range: def.range, size: def.size ?? 0.14, owner: this.actors.indexOf(owner) });
     this.projectiles.push({
       mesh, x, z, dx: Math.sin(ang), dz: Math.cos(ang), speed: def.speed, life: def.range,
       owner, damage, color: def.color, def, hit: def.pierce ? new Set() : undefined,
@@ -625,7 +734,7 @@ export class Game {
           break;
         }
         for (const o of this.actors) {
-          if (!o.alive || o.team === p.owner.team || p.hit?.has(o)) continue;
+          if (!o.alive || o.squad === p.owner.squad || p.hit?.has(o)) continue;
           const dx = o.pos.x - p.x, dz = o.pos.z - p.z;
           const d2 = dx * dx + dz * dz;
           if (d2 < hitR2) {
@@ -667,13 +776,14 @@ export class Game {
   /** Area damage with falloff; breaks crates; glowing fireball. */
   explode(pos: THREE.Vector3, radius: number, dmg: number, owner: Actor, color = 0xff8a1f, knock = 4): void {
     this.vfx.explosion(pos, radius, color);
+    this.rec.booms.push({ t: this.time, x: pos.x, z: pos.z, r: radius, color });
     this.fx.burst(pos, [color, 0xffd23f, 0x444444], 18, 8);
     this.sfx.boom(this.volumeAt(pos) + 0.2);
     const d = this.player.pos.distanceTo(pos);
     if (d < 14) this.addShake(0.6 * (1 - d / 14));
     this.exploding = true;
     for (const o of this.actors) {
-      if (!o.alive || o.team === owner.team) continue;
+      if (!o.alive || o.squad === owner.squad) continue;
       const dist = Math.hypot(o.pos.x - pos.x, o.pos.z - pos.z);
       if (dist > radius + RADIUS) continue;
       const k = 1 - Math.min(1, dist / (radius + RADIUS)) * 0.6;
@@ -711,16 +821,34 @@ export class Game {
     switch (def.super) {
       case 'rapid':
         // pistol: Deadeye · minigun: Overdrive (plus a vest)
-        a.rapidUntil = now + (def.id === 'minigun' ? 6 : 5);
-        a.weapon.rateMul = def.id === 'minigun' ? 2 : 2.5;
+        // pistol: Deadeye · drum: Drum Roll · marksman: Focus · minigun: Overdrive (plus a light vest)
+        a.rapidUntil = now + 5;
+        a.weapon.rateMul = def.id === 'minigun' ? 1.6 : def.id === 'pistol' ? 2.5 : 2;
         a.weapon.freeAmmo = true;
-        if (def.id === 'minigun') a.armor = Math.max(a.armor, 50);
+        if (def.id === 'minigun') a.armor = Math.max(a.armor, 25);
+        break;
+      case 'shield':
+        this.giveShield(a);
+        break;
+      case 'heal':
+        a.hp = Math.min(a.maxHp, a.hp + 60);
+        a.speedUntil = now + 4;
+        this.fx.sparkle(a.pos, 0x5fe08a);
+        if (a.isPlayer) this.hud.popup(a.pos, '+60 ❤');
+        break;
+      case 'airstrike':
+        // five blasts walk forward from just in front of you
+        for (let i = 0; i < 5; i++) {
+          const d = 4 + i * 3;
+          const at = new THREE.Vector3(a.pos.x + fx * d, 0, a.pos.z + fz * d);
+          this.later.push({ at: now + 0.35 + i * 0.16, fn: () => this.explode(at, 2.8, 70, a, 0xffb347, 4) });
+        }
         break;
       case 'ring':
         // three spinning rings of bullets
         for (let r = 0; r < 3; r++) {
           after(r * 0.18, () => {
-            for (let i = 0; i < 24; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, (i / 24 + r / 72) * Math.PI * 2, def, def.damage * 1.4);
+            for (let i = 0; i < 24; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, (i / 24 + r / 72) * Math.PI * 2, def, 16);
             this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
           });
         }
@@ -729,7 +857,7 @@ export class Game {
         for (let v = 0; v < 2; v++) {
           after(v * 0.3, () => {
             const ff = a.facing;
-            for (let i = -6; i <= 6; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, ff + i * 0.13, def, def.damage * 1.4);
+            for (let i = -6; i <= 6; i++) this.spawnProjectile(a, a.pos.x, a.pos.z, ff + i * 0.13, def, Math.min(60, def.damage * 1.4));
             this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
           });
         }
@@ -758,11 +886,11 @@ export class Game {
         let len = 0;
         while (len < 60 && !this.map.solidAt(a.pos.x + fx * len, a.pos.z + fz * len)) len += 0.5;
         for (const o of this.actors) {
-          if (!o.alive || o.team === a.team) continue;
+          if (!o.alive || o.squad === a.squad) continue;
           const rx = o.pos.x - a.pos.x, rz = o.pos.z - a.pos.z;
           const along = rx * fx + rz * fz;
           if (along < 0 || along > len) continue;
-          if (Math.abs(rx * fz - rz * fx) < 1.5) this.damage(o, 220, a, fx * 6, fz * 6);
+          if (Math.abs(rx * fz - rz * fx) < 1.5) this.damage(o, def.id === 'sniper' ? 220 : 160, a, fx * 6, fz * 6);
         }
         const beam = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, len), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.color).multiplyScalar(4) }));
         beam.position.set(a.pos.x + fx * len / 2, GUN_Y, a.pos.z + fz * len / 2);
@@ -775,20 +903,25 @@ export class Game {
         }
         break;
       }
-      case 'wave':
+      case 'wave': {
+        // water: Tidal Wave · double barrel: Dragon Breath (short, hot) · rail gun: Shock Pulse
+        const fire = def.id === 'double';
+        const reach = fire ? 9 : 13, dmg = fire ? 90 : 60, push = fire ? 16 : 24;
         for (const o of this.actors) {
-          if (!o.alive || o.team === a.team) continue;
+          if (!o.alive || o.squad === a.squad) continue;
           const rx = o.pos.x - a.pos.x, rz = o.pos.z - a.pos.z;
           const dist = Math.hypot(rx, rz);
-          if (dist > 13 || (rx * fx + rz * fz) / (dist || 1) < 0.3) continue;
-          this.damage(o, 60, a, (rx / dist) * 24, (rz / dist) * 24);
-          o.slowUntil = now + 3;
+          if (dist > reach || (rx * fx + rz * fz) / (dist || 1) < 0.3) continue;
+          this.damage(o, dmg, a, (rx / dist) * push, (rz / dist) * push);
+          if (!fire) o.slowUntil = now + 3;
         }
+        const cols = fire ? [0xff6a1f, 0xffd23f, 0xff3b1f] : def.id === 'railgun' ? [0x5ff0ff, 0xffffff] : [0x4fc3ff];
         for (let i = 0; i < 50; i++) {
-          const ang = f + (Math.random() - 0.5) * 2, sp = 9 + Math.random() * 12;
-          this.fx.spawn(a.pos.x, 1, a.pos.z, 0x4fc3ff, Math.sin(ang) * sp, 2 + Math.random() * 3, Math.cos(ang) * sp, 0.7, 0.28);
+          const ang = f + (Math.random() - 0.5) * 2, sp = (fire ? 6 : 9) + Math.random() * 12;
+          this.fx.spawn(a.pos.x, 1, a.pos.z, cols[i % cols.length], Math.sin(ang) * sp, 2 + Math.random() * 3, Math.cos(ang) * sp, 0.7, 0.28);
         }
         break;
+      }
     }
   }
 
@@ -967,7 +1100,11 @@ export class Game {
     a.grenadeReadyAt = this.time + 2;
     a.grenades--;
     let to: THREE.Vector3;
-    if (a.isPlayer && this.input.mouseActive && !this.input.isTouch) {
+    if (a.isPlayer && this.grenadeDir) {
+      // dragged on the grenade button: throw exactly there
+      to = this.throwTarget(a, this.grenadeDir);
+      this.grenadeDir = null;
+    } else if (a.isPlayer && this.input.mouseActive && !this.input.isTouch) {
       to = this.aimPoint.clone();
       const d = to.distanceTo(a.pos);
       if (d > 13) to.sub(a.pos).multiplyScalar(13 / d).add(a.pos);
@@ -977,6 +1114,69 @@ export class Game {
     }
     this.lob(a, to, 0.26, 3.8, 95);
     if (a.isPlayer) this.sfx.grenadeThrow();
+  }
+
+  private throwTarget(a: Actor, v: THREE.Vector2): THREE.Vector3 {
+    const len = 3 + Math.min(1, v.length()) * (GRENADE_RANGE - 3);
+    const ang = Math.atan2(v.x, v.y);
+    return new THREE.Vector3(a.pos.x + Math.sin(ang) * len, 0, a.pos.z + Math.cos(ang) * len);
+  }
+
+  /** Ground hints while aiming on touch: a strip for shots and supers, an arc for grenades. */
+  private buildAimGuide(): void {
+    const strip = new THREE.BoxGeometry(1, 0.02, 1);
+    strip.translate(0, 0, 0.5);
+    this.aimStrip = new THREE.Mesh(strip, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false }));
+    this.throwRing = new THREE.Mesh(
+      new THREE.RingGeometry(3.4, 3.8, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    this.throwRing.rotation.x = -Math.PI / 2;
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false }));
+    fill.position.z = -0.01;
+    this.throwRing.add(fill);
+    const dotGeo = new THREE.SphereGeometry(0.13, 8, 6);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 11; i++) {
+      const d = new THREE.Mesh(dotGeo, dotMat);
+      this.throwDots.push(d);
+      this.aimGuide.add(d);
+    }
+    this.aimGuide.add(this.aimStrip, this.throwRing);
+    this.aimGuide.visible = false;
+    this.scene.add(this.aimGuide);
+  }
+
+  private updateAimGuide(): void {
+    const p = this.player, inp = this.input;
+    const g = inp.btnAim.grenade, su = inp.btnAim.super;
+    let mode: 'none' | 'shot' | 'super' | 'throw' = 'none';
+    if (p.alive && this.endTimer < 0) {
+      if (g.active && g.v.length() > 0.2 && p.grenades > 0) mode = 'throw';
+      else if (su.active && su.v.length() > 0.2 && p.superCharge >= 1) mode = 'super';
+      else if (inp.aimActive && inp.aimStick.length() > 0.15) mode = 'shot';
+    }
+    this.aimGuide.visible = mode !== 'none';
+    if (mode === 'none') return;
+    this.aimStrip.visible = mode !== 'throw';
+    this.throwRing.visible = mode === 'throw';
+    for (const d of this.throwDots) d.visible = mode === 'throw';
+    if (mode === 'throw') {
+      const to = this.throwTarget(p, g.v);
+      this.throwRing.position.set(to.x, 0.07, to.z);
+      for (let i = 0; i < this.throwDots.length; i++) {
+        const k = (i + 1) / (this.throwDots.length + 1);
+        this.throwDots[i].position.set(p.pos.x + (to.x - p.pos.x) * k, 1.4 + Math.sin(k * Math.PI) * 4 - k * 1.4, p.pos.z + (to.z - p.pos.z) * k);
+      }
+      return;
+    }
+    const sup = mode === 'super';
+    const def = p.weapon.def;
+    const len = sup ? (def.super === 'wave' ? 13 : def.super === 'dash' ? 11 : 18) : Math.min(def.range, 22);
+    this.aimStrip.scale.set(sup ? 1.6 : 0.5, 1, len);
+    this.aimStrip.position.set(p.pos.x, 0.06, p.pos.z);
+    this.aimStrip.rotation.y = p.facing;
+    (this.aimStrip.material as THREE.MeshBasicMaterial).color.setHex(sup ? 0xffd23f : 0xffffff);
   }
 
   private placeArmor(pairs: number): void {
@@ -1034,6 +1234,15 @@ export class Game {
             this.hud.popup(a.pos, '+50 🛡');
             this.sfx.pickup('armor');
           }
+        } else if (p.kind === 'power') {
+          // Showdown power cube: +10 % damage, +10 max HP (and heals that much)
+          a.power++;
+          a.maxHp += 10;
+          a.hp += 10;
+          if (a.isPlayer) {
+            this.hud.popup(a.pos, `⚡ POWER ${a.power}`);
+            this.sfx.pickup('power');
+          }
         } else if (p.kind === 'health') {
           if (a.hp >= a.maxHp) continue;
           a.hp = Math.min(a.maxHp, a.hp + p.value);
@@ -1051,7 +1260,7 @@ export class Game {
           this.mode.onPickup?.(this, a, p);
         }
         if (a.isPlayer) this.stats.pickups++;
-        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : 0xffd23f);
+        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : p.kind === 'power' ? 0x7dff4a : 0xffd23f);
         p.active = false;
         p.respawnAt = this.time + p.respawn;
         // one-shot pickups vanish, the others leave a timer behind
@@ -1077,9 +1286,23 @@ export class Game {
     return a;
   }
 
-  /** Damage from the environment (shrinking zone etc.). */
-  envDamage(v: Actor, amount: number): void {
+  /** Confetti-like burst of blocks (modes use it for broken boxes). */
+  burst(pos: THREE.Vector3, colors: number[]): void {
+    this.fx.burst(pos, colors, 26, 7);
+    this.sfx.death(this.volumeAt(pos));
+  }
+
+  /** Green screen edge while the player stands in poison gas. */
+  setPoisoned(on: boolean): void {
+    this.hud.setPoison(on);
+  }
+
+  private envSource = 'Zone';
+
+  /** Damage from the environment (shrinking zone, poison gas). */
+  envDamage(v: Actor, amount: number, source = 'Zone'): void {
     if (!v.alive) return;
+    this.envSource = source;
     v.hp -= amount;
     if (v.isPlayer && this.time > this.envHurtAt) {
       this.envHurtAt = this.time + 0.6;
@@ -1092,8 +1315,11 @@ export class Game {
   /** Swap a character's weapon (used by game modes). */
   setWeapon(a: Actor, def: WeaponDef): void {
     a.weapon = new WeaponState(def, a.isPlayer ? a.weapon.level : 1);
+    a.loadout = [a.weapon];
+    a.slot = 0;
+    a.burstLeft = 0;
     a.model.setWeapon(def, a.isPlayer ? this.skins[def.id] : undefined);
-    if (a.isPlayer) this.hud.setWeapon(def.name);
+    if (a.isPlayer) this.hud.setLoadout([def], 0);
   }
 
   announce(title: string, sub: string, sound: 'chime' | 'grab' | 'stolen' | 'capture' | 'lost' | 'return' | 'none' = 'chime'): void {
@@ -1119,6 +1345,7 @@ export class Game {
     const soak = Math.min(v.armor, amount);
     v.armor -= soak;
     v.hp -= amount - soak;
+    if (by !== v) by.damageDealt += amount;
     if (by !== v && by.alive) {
       by.superCharge = Math.min(1, by.superCharge + amount / by.weapon.def.superCost);
       if (by.isPlayer && by.superCharge >= 1 && !by.superReadyShown) {
@@ -1161,8 +1388,9 @@ export class Game {
     this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
     this.sfx.death(this.volumeAt(v.pos), v.model.root.scale.x > 1.2);
     if (by) by.kills++;
+    this.rec.kills.push({ t: this.time, by: by ? this.actors.indexOf(by) : -1, v: this.actors.indexOf(v) });
     if (this.endTimer < 0) this.mode.onKill(this, by, v);
-    this.hud.killfeed(by, v, by ? by.weapon.def.name : 'Zone');
+    this.hud.killfeed(by, v, by ? by.weapon.def.name : this.envSource);
     if (by?.isPlayer && this.exploding) this.stats.grenadeKills++;
     if (by?.isPlayer) {
       if (this.campaign) {
@@ -1183,7 +1411,12 @@ export class Game {
     this.endTimer = 2.6;
     this.timeScale = 0.25;
     const w = this.mode.winner();
-    if (this.mode.name === 'Mission') {
+    const place = this.mode.placement?.();
+    if (place !== undefined) {
+      this.hud.banner(place === 1 ? 'SHOWDOWN WON!' : `#${place}`, place === 1 ? 'Your duo is the last one standing' : `Your duo finished #${place} of 5`, 3);
+      if (place <= 2) this.sfx.win();
+      else this.sfx.lose();
+    } else if (this.mode.name === 'Mission') {
       if (w === 0) {
         this.hud.banner('MISSION COMPLETE', 'Good work, soldier!', 3);
         this.sfx.win();
@@ -1204,9 +1437,31 @@ export class Game {
 
   private finish(): void {
     this.finished = true;
+    // show the best multi-kill of the match before the results (not in missions)
+    const best = this.mode.name === 'Mission' ? null : this.rec.bestPlay(0);
+    if (best) this.startReplay(best);
+    else this.sendResult();
+  }
+
+  /** MVP score: kills count most, damage and staying alive help. */
+  private mvpScore(a: Actor): number {
+    return a.kills * 100 + a.damageDealt * 0.5 - a.deaths * 30;
+  }
+
+  private sendResult(): void {
+    this.replay = null;
     const w = this.mode.winner();
     const p = this.player;
+    const board: BoardRow[] = this.actors
+      .filter((a) => a.brain || a.isPlayer)
+      .map((a) => ({
+        name: a.name, team: a.team, kills: a.kills, deaths: a.deaths, damage: Math.round(a.damageDealt),
+        score: Math.round(this.mvpScore(a)), isPlayer: a.isPlayer, weapon: a.weapon.def.id, look: a.look,
+      }))
+      .sort((x, y) => y.score - x.score);
     this.onEnd({
+      board,
+      placement: this.mode.placement?.(),
       winner: w,
       scores: [...this.mode.scores] as [number, number],
       kills: p.kills,
@@ -1216,6 +1471,145 @@ export class Game {
       allMoney: this.mode.allMoney?.() ?? false,
       stats: { ...this.stats },
     });
+  }
+
+  // ---------------------------------------------------------------- best-play replay
+
+  private startReplay(best: BestPlay): void {
+    for (const p of this.projectiles) p.mesh.visible = false;
+    for (const g of this.grenades) this.scene.remove(g.mesh, g.warn);
+    this.aimGuide.visible = false;
+    this.playerRing.visible = false;
+    const k = this.rec;
+    const first = (arr: { t: number }[]) => Math.max(0, arr.findIndex((e) => e.t >= best.t0));
+    this.replay = { ...best, t: best.t0, shotI: first(k.shots), boomI: first(k.booms), killI: first(k.kills), shown: 0, tracers: [] };
+    if (k.shots.every((e) => e.t < best.t0)) this.replay.shotI = k.shots.length;
+    if (k.booms.every((e) => e.t < best.t0)) this.replay.boomI = k.booms.length;
+    const who = this.actors[best.by];
+    this.hud.hide();
+    this.hud.replay(true, who.isPlayer ? 'Your best play' : `Best play: ${who.name}`, `${who.weapon.def.name}`);
+    this.camTarget.copy(who.pos);
+    this.timeScale = 1;
+  }
+
+  skipReplay(): void {
+    if (!this.replay) return;
+    this.endReplay();
+  }
+
+  private endReplay(): void {
+    for (const t of this.replay?.tracers ?? []) {
+      t.mesh.visible = false;
+      this.projPool.push(t.mesh);
+    }
+    this.hud.replay(false, '', '');
+    this.sendResult();
+  }
+
+  private updateReplay(dtReal: number): void {
+    const r = this.replay!;
+    const dt = dtReal * 0.75;
+    r.t += dt;
+    const rec = this.rec;
+    this.actors.forEach((a, i) => {
+      a.hpBar.root.visible = false;
+      if (a.shieldMesh) a.shieldMesh.visible = false;
+      const s = rec.sample(r.t, i);
+      if (!s) {
+        a.model.root.visible = false;
+        return;
+      }
+      const moved = Math.hypot(s.x - a.pos.x, s.z - a.pos.z) / Math.max(1e-4, dt);
+      a.pos.set(s.x, 0, s.z);
+      a.facing = s.f;
+      a.alive = s.alive;
+      a.model.root.visible = s.alive;
+      a.model.root.position.set(s.x, s.y, s.z);
+      a.model.root.rotation.y = s.f;
+      a.model.update(dt, Math.min(1.2, moved / BASE_SPEED));
+    });
+    const focus = this.actors[r.by];
+    // shots, explosions and kills from the recording
+    while (r.shotI < rec.shots.length && rec.shots[r.shotI].t <= r.t) {
+      const e = rec.shots[r.shotI++];
+      const mesh = this.projPool.pop() ?? new THREE.Mesh(this.projGeo);
+      let mat = this.projMats.get(e.color);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(e.color).multiplyScalar(3) });
+        this.projMats.set(e.color, mat);
+      }
+      mesh.material = mat;
+      mesh.scale.set(e.size / 0.14, e.size / 0.14, 1);
+      mesh.rotation.y = e.ang;
+      mesh.position.set(e.x, GUN_Y, e.z);
+      mesh.visible = true;
+      if (!mesh.parent) this.scene.add(mesh);
+      r.tracers.push({ mesh, x: e.x, z: e.z, dx: Math.sin(e.ang), dz: Math.cos(e.ang), speed: e.speed, life: e.range, owner: e.owner });
+      if (e.owner === r.by) {
+        this.fx.muzzle(e.x, GUN_Y, e.z, e.ang, e.color);
+        this.sfx.shot(1, 0.5, this.actors[e.owner]?.weapon.def.id ?? 'rifle');
+      }
+    }
+    for (let i = r.tracers.length - 1; i >= 0; i--) {
+      const t = r.tracers[i];
+      const step = t.speed * dt;
+      t.x += t.dx * step;
+      t.z += t.dz * step;
+      t.life -= step;
+      let dead = t.life <= 0 || this.map.solidAt(t.x, t.z);
+      if (!dead) {
+        for (let j = 0; j < this.actors.length; j++) {
+          const o = this.actors[j];
+          if (j === t.owner || !o.alive || o.squad === this.actors[t.owner]?.squad) continue;
+          if (Math.hypot(o.pos.x - t.x, o.pos.z - t.z) < RADIUS + 0.15) {
+            this.fx.sparks(t.x, GUN_Y, t.z, 0xffffff, 4);
+            o.model.hitFlash();
+            dead = true;
+            break;
+          }
+        }
+      }
+      if (dead) {
+        t.mesh.visible = false;
+        this.projPool.push(t.mesh);
+        r.tracers.splice(i, 1);
+      } else t.mesh.position.set(t.x, GUN_Y, t.z);
+    }
+    while (r.boomI < rec.booms.length && rec.booms[r.boomI].t <= r.t) {
+      const b = rec.booms[r.boomI++];
+      const at = new THREE.Vector3(b.x, 0, b.z);
+      this.vfx.explosion(at, b.r, b.color);
+      this.sfx.boom(0.6);
+      this.shake = Math.min(1, this.shake + 0.4);
+    }
+    while (r.killI < rec.kills.length && rec.kills[r.killI].t <= r.t) {
+      const k = rec.kills[r.killI++];
+      const v = this.actors[k.v];
+      if (v) this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
+      if (k.by === r.by) {
+        r.shown++;
+        this.hud.replayKill(r.shown >= 2 ? MULTI_NAMES[Math.min(r.shown, 5)] : 'KILL');
+        this.sfx.kill(r.shown);
+        this.hitstop = 0.08;
+        this.shake = Math.min(1, this.shake + 0.3);
+      }
+    }
+    this.fx.update(dt);
+    this.vfx.update(dt);
+    // cinematic camera: low and close behind the star of the replay
+    const k = 1 - Math.exp(-4 * dtReal);
+    this.camTarget.x += (focus.pos.x - this.camTarget.x) * k;
+    this.camTarget.z += (focus.pos.z - this.camTarget.z) * k;
+    const c = this.camera;
+    const orbit = Math.sin(r.t * 0.35) * 3;
+    c.position.set(this.camTarget.x + orbit, 15, this.camTarget.z + 11);
+    c.lookAt(this.camTarget.x, 1, this.camTarget.z);
+    if (this.shake > 0) {
+      c.position.x += (Math.random() - 0.5) * this.shake * 0.3;
+      c.position.y += (Math.random() - 0.5) * this.shake * 0.3;
+      this.shake = Math.max(0, this.shake - dtReal * 4);
+    }
+    if (r.t >= r.t1) this.endReplay();
   }
 
   private updateHud(now: number): void {

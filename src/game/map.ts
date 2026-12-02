@@ -35,6 +35,9 @@ export class GameMap {
   private bushes: { mesh: THREE.InstancedMesh; mat: THREE.MeshToonMaterial; base: { x: number; z: number; h: number; lx: number; lz: number; ph: number }[]; center: THREE.Vector3; rustle: number }[] = [];
   private bushTmp = new THREE.Object3D();
   private jumpTargets = new Map<number, THREE.Vector3>();
+  /** Showdown power boxes (cell index -> box); they sit on crate cells so bullets and paths treat them as crates */
+  readonly powerBoxes = new Map<number, { hp: number; max: number; mesh: THREE.Group; bar: THREE.Mesh; pos: THREE.Vector3; wobble: number }>();
+  onPowerBoxBroken: ((pos: THREE.Vector3) => void) | null = null;
 
   constructor(readonly def: MapDef) {
     const rows = keepPadsAwayFromBase(def.half).map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
@@ -131,10 +134,74 @@ export class GameMap {
     return this.jumpTargets.get(z * this.w + x) ?? null;
   }
 
+  /** Metal box with a glowing power cube inside; breaks after enough hits. */
+  addPowerBox(scene: THREE.Scene, x: number, z: number, hp = 260): boolean {
+    const i = z * this.w + x;
+    if (this.cell(x, z) !== 0) return false;
+    this.cells[i] = 2;
+    this.open = this.open.filter((o) => o !== i);
+    const pos = this.center(x, z);
+    const g = new THREE.Group();
+    const metal = toon({ color: 0x5b6478 });
+    const dark = toon({ color: 0x2a303d });
+    const add = (m: THREE.Mesh, px: number, py: number, pz: number) => {
+      m.position.set(px, py, pz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+      return m;
+    };
+    const body = add(new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 1.7), metal), 0, 0.75, 0);
+    body.add(new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: 0x0b0d12 })));
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.6, 0.26), dark), sx * 0.8, 0.8, sz * 0.8);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.16, 1.8), dark), 0, 1.55, 0);
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7dff4a).multiplyScalar(1.5) });
+    for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.04), glow);
+      w.position.set(Math.sin(r) * 0.87, 0.8, Math.cos(r) * 0.87);
+      w.rotation.y = r;
+      g.add(w);
+    }
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.16), new THREE.MeshBasicMaterial({ color: 0x7dff4a, depthTest: false, transparent: true }));
+    bar.position.set(0, 2.25, 0);
+    bar.renderOrder = 12;
+    bar.visible = false;
+    g.add(bar);
+    g.position.copy(pos);
+    scene.add(g);
+    this.powerBoxes.set(i, { hp, max: hp, mesh: g, bar, pos, wobble: 0 });
+    return true;
+  }
+
+  /** Health bars face the camera, hit boxes wobble. */
+  updatePowerBoxes(dt: number, t: number, cam: THREE.Camera): void {
+    for (const b of this.powerBoxes.values()) {
+      b.bar.quaternion.copy(cam.quaternion);
+      b.wobble = Math.max(0, b.wobble - dt * 3.5);
+      const w = b.wobble * Math.sin(t * 45);
+      b.mesh.rotation.set(w * 0.06, 0, w * 0.08);
+      b.mesh.scale.set(1 + w * 0.05, 1 - w * 0.07, 1 + w * 0.05);
+    }
+  }
+
   /** Bullet hit on a crate. Returns true if it broke. */
   damageCrate(wx: number, wz: number, dmg: number): boolean | null {
     const x = Math.floor(wx / TILE), z = Math.floor(wz / TILE);
     const i = z * this.w + x;
+    const pb = this.powerBoxes.get(i);
+    if (pb) {
+      pb.hp -= dmg;
+      pb.wobble = 1;
+      pb.bar.visible = true;
+      pb.bar.scale.x = Math.max(0.01, pb.hp / pb.max);
+      if (pb.hp > 0) return false;
+      this.cells[i] = 0;
+      this.open.push(i);
+      pb.mesh.parent?.remove(pb.mesh);
+      this.powerBoxes.delete(i);
+      this.onPowerBoxBroken?.(pb.pos.clone());
+      return true;
+    }
     const c = this.crates.get(i);
     if (!c || this.cells[i] !== 2) return null;
     c.hp -= dmg;

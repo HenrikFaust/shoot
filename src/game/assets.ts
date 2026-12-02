@@ -4,15 +4,6 @@ import { addOutlines, toon } from './toon';
 
 /** Kenney CC0 models in public/models (see LICENSE-kenney.txt). */
 const MODELS: Record<string, string> = {
-  'gun:pistol': 'blaster/blaster-a.glb',
-  'gun:smg': 'blaster/blaster-n.glb',
-  'gun:rifle': 'blaster/blaster-d.glb',
-  'gun:shotgun': 'blaster/blaster-g.glb',
-  'gun:sniper': 'blaster/blaster-e.glb',
-  'gun:rocket': 'blaster/blaster-h.glb',
-  'gun:minigun': 'blaster/blaster-o.glb',
-  'gun:crossbow': 'blaster/blaster-f.glb',
-  'gun:water': 'blaster/blaster-k.glb',
   'tree:pine': 'nature/tree_pineDefaultA.glb',
   'tree:pineRound': 'nature/tree_pineRoundC.glb',
   'tree:pineTall': 'nature/tree_pineTallA_detailed.glb',

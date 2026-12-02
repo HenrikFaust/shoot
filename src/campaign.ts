@@ -1,6 +1,7 @@
 import type { MatchResult } from './game/Game';
 import type { MissionSpec } from './game/modes';
 import type { CampaignSave } from './save';
+import { WEAPONS } from './game/weapons';
 
 export interface Mission {
   id: string;
@@ -72,9 +73,10 @@ export const MISSIONS: Mission[] = [
 ];
 
 export const MAX_LEVEL = 5;
-export const WEAPON_PRICES: Record<string, number> = {
-  pistol: 0, water: 120, smg: 150, shotgun: 250, rifle: 400, crossbow: 450, sniper: 600, minigun: 750, rocket: 900,
-};
+const RARITY_PRICE = { common: 150, rare: 300, epic: 550, legendary: 850 };
+export const WEAPON_PRICES: Record<string, number> = Object.fromEntries(
+  WEAPONS.map((w) => [w.id, w.id === 'pistol' ? 0 : RARITY_PRICE[w.rarity]]),
+);
 export const HP_PER_LEVEL = 15;
 export const SPEED_PER_LEVEL = 0.04;
 

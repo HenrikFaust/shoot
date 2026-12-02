@@ -5,6 +5,8 @@ import type { Game } from '../Game';
 import type { Pickup } from '../pickups';
 import { weaponById } from '../weapons';
 import { randomLook } from '../looks';
+import { PoisonGas } from '../gas';
+import { TILE } from '../map';
 
 export interface ModeInfo {
   id: string;
@@ -20,7 +22,7 @@ export const MODES: ModeInfo[] = [
   { id: 'flag', name: 'Capture the Flag', desc: 'Steal the red flag · 3 captures', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zone Control', desc: 'Hold the zone in the middle · 100 points', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Gun Game', desc: 'A new weapon every 2 kills', icon: '🔫', ready: true },
-  { id: 'last', name: 'Last Block', desc: 'No respawns · the zone shrinks', icon: '🧱', ready: true },
+  { id: 'last', name: 'Showdown', desc: '5 duos · power cubes · poison gas', icon: '☠️', ready: true },
   { id: 'sabotage', name: 'Sabotage', desc: 'Plant or defuse the bomb', icon: '💣', ready: false },
   { id: 'gold', name: 'Gold Rush', desc: 'Collect and hold 10 gold blocks', icon: '🟨', ready: false },
   { id: 'lava', name: 'Floor is Lava', desc: 'The floor vanishes block by block', icon: '🌋', ready: false },
@@ -59,6 +61,12 @@ export interface GameMode {
   objectives?(g: Game): ObjectiveLine[] | null;
   onPickup?(g: Game, a: Actor, p: Pickup): void;
   allMoney?(): boolean;
+  /** [blue, red] team sizes, overrides the default 3 vs 3 */
+  readonly teamSizes?: [number, number];
+  /** runs right after a bot thinks (Showdown: shoot power boxes) */
+  botAssist?(g: Game, a: Actor): void;
+  /** Showdown: where your duo finished (1 = winner) */
+  placement?(): number;
 }
 
 const compare = (s: [number, number]): -1 | 0 | 1 => (s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1);
@@ -380,59 +388,154 @@ class GunLadder implements GameMode {
 
 // ------------------------------------------------------------------ Last block
 
-class LastBlock implements GameMode {
+const SQUADS = 5;
+const SQUAD_NAMES = ['Your duo', 'Duo Bolt', 'Duo Brick', 'Duo Pixel', 'Duo Voxel'];
+
+/** Brawl-Stars-style Showdown: 5 duos, smash power boxes for cubes, poison gas closes in. */
+class Showdown implements GameMode {
   readonly armorPairs = 1;
-  readonly botWeapons = ['rifle', 'sniper', 'shotgun', 'crossbow', 'minigun'];
-  readonly name = 'Last Block';
-  readonly goalText = 'No respawns · stay inside the zone';
+  readonly name = 'Showdown';
+  readonly teamSizes: [number, number] = [2, 8];
   readonly healthPairs = 2;
-  scores: [number, number] = [3, 3];
-  timeLeft = 150;
+  scores: [number, number] = [2, 8];
+  timeLeft = 210;
   radius = 40;
   private elapsed = 0;
   private center = new THREE.Vector3();
   private startR = 40;
-  private wall!: THREE.Mesh;
+  private gas!: PoisonGas;
+  private squadsAlive = SQUADS;
+  private rank = 0;
+  private alive = new Array(SQUADS).fill(2);
+  private poisonedAt = 0;
+
+  get goalText(): string {
+    return `${this.squadsAlive} duos left · ⚡ power cubes make you stronger`;
+  }
 
   init(g: Game): void {
     this.center = g.map.centerPoint;
     this.startR = Math.hypot(g.map.worldW, g.map.worldH) / 2 + 2;
     this.radius = this.startR;
-    this.wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(1, 1, 6, 64, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    this.wall.position.set(this.center.x, 3, this.center.z);
-    g.scene.add(this.wall);
+    let k = 0;
+    for (const a of g.actors) a.squad = a.team === 0 ? 0 : 1 + Math.floor(k++ / 2);
+    // duos start spread around the island
+    const off = Math.random() * Math.PI * 2;
+    const rx = g.map.worldW * 0.36, rz = g.map.worldH * 0.34;
+    for (let sq = 0; sq < SQUADS; sq++) {
+      const ang = off + (sq / SQUADS) * Math.PI * 2;
+      const target = new THREE.Vector3(this.center.x + Math.sin(ang) * rx, 0, this.center.z + Math.cos(ang) * rz);
+      g.actors.filter((a) => a.squad === sq).forEach((a, i) => {
+        const p = g.map.randomOpen((q) => q.distanceTo(target) < 4 + i * 2);
+        a.pos.set(p.x, 0, p.z);
+        a.facing = Math.atan2(this.center.x - p.x, this.center.z - p.z);
+        a.model.root.position.copy(a.pos);
+      });
+    }
+    // power boxes, spread out and away from the starting spots
+    const spots: THREE.Vector3[] = [];
+    for (let tries = 0; tries < 600 && spots.length < 16; tries++) {
+      const p = g.map.randomOpen((q) => g.actors.every((a) => a.pos.distanceTo(q) > 6) && spots.every((s) => s.distanceTo(q) > 8));
+      if (spots.some((s) => s.distanceTo(p) < 8)) continue;
+      if (g.map.addPowerBox(g.scene, Math.floor(p.x / TILE), Math.floor(p.z / TILE))) spots.push(p);
+    }
+    g.map.onPowerBoxBroken = (pos) => {
+      g.addPickup('power', pos, 0, 0).spawnT = g.time;
+      g.burst(pos, [0x7dff4a, 0x5b6478, 0xffffff]);
+    };
+    this.gas = new PoisonGas(g.scene, this.center, g.map.worldW, g.map.worldH);
   }
 
-  onKill(): void {}
+  onKill(g: Game, _by: Actor | null, v: Actor): void {
+    // a fallen fighter drops their cubes (at least one)
+    const n = Math.max(1, v.power);
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2, r = n > 1 ? 1.2 : 0;
+      const p = new THREE.Vector3(v.pos.x + Math.sin(ang) * r, 0, v.pos.z + Math.cos(ang) * r);
+      if (g.map.solidAt(p.x, p.z)) p.copy(v.pos);
+      g.addPickup('power', p, 0, 0).spawnT = g.time;
+    }
+    this.alive[v.squad]--;
+    if (this.alive[v.squad] === 0) {
+      if (v.squad === 0) this.rank = this.squadsAlive;
+      this.squadsAlive--;
+      if (v.squad !== 0 && this.squadsAlive > 1) g.announce(`${SQUAD_NAMES[v.squad]} is out`, `${this.squadsAlive} duos left`, 'none');
+    }
+  }
 
   update(g: Game, dt: number): void {
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     this.elapsed += dt;
-    const k = Math.min(1, Math.max(0, (this.elapsed - 8) / 80));
-    this.radius = this.startR + (3 - this.startR) * k;
-    this.wall.scale.set(this.radius, 1, this.radius);
-    const alive: [number, number] = [0, 0];
+    // 25 s of peace, then the gas closes in over about two minutes
+    const k = Math.min(1, Math.max(0, (this.elapsed - 25) / 125));
+    const eased = k * k * (3 - 2 * k);
+    this.radius = this.startR + (2 - this.startR) * eased;
+    this.gas.update(this.radius, g.time);
+    const dps = 14 + Math.max(0, this.elapsed - 60) * 0.2;
+    let playerIn = false;
     for (const a of g.actors) {
       if (!a.alive) continue;
-      alive[a.team]++;
-      if (Math.hypot(a.pos.x - this.center.x, a.pos.z - this.center.z) > this.radius) g.envDamage(a, 14 * dt);
+      if (Math.hypot(a.pos.x - this.center.x, a.pos.z - this.center.z) > this.radius) {
+        g.envDamage(a, dps * dt, 'Poison');
+        if (a.isPlayer) playerIn = true;
+      }
     }
-    this.scores = alive;
+    g.setPoisoned(playerIn);
+    if (playerIn && g.time > this.poisonedAt) this.poisonedAt = g.time + 1;
+    const mine = g.actors.filter((a) => a.squad === 0 && a.alive).length;
+    const others = g.actors.filter((a) => a.squad !== 0 && a.alive).length;
+    this.scores = [mine, others];
+    if (this.squadsAlive === 1 && this.alive[0] > 0) this.rank = 1;
   }
 
   get over(): boolean {
-    return this.scores[0] === 0 || this.scores[1] === 0 || this.timeLeft <= 0;
+    return this.squadsAlive <= 1 || this.alive[0] === 0;
   }
 
   winner() {
-    return compare(this.scores);
+    if (this.alive[0] > 0 && this.squadsAlive <= 1) return 0 as const;
+    return this.alive[0] === 0 ? (1 as const) : (-1 as const);
   }
 
-  botGoal(g: Game): THREE.Vector3 | null {
-    return this.radius < 30 ? pointInCircle(g, this.center, this.radius * 0.6) : null;
+  placement(): number {
+    return this.rank || this.squadsAlive;
+  }
+
+  botGoal(g: Game, a: Actor): THREE.Vector3 | null {
+    const safe = (p: THREE.Vector3, m = 0.8) => Math.hypot(p.x - this.center.x, p.z - this.center.z) < this.radius * m;
+    // cubes first, then boxes, always inside the safe area
+    const cube = g.nearestPickup('power', a.pos);
+    if (cube && cube.distanceTo(a.pos) < 22 && safe(cube)) return cube.clone();
+    let best: THREE.Vector3 | null = null, bd = 26;
+    for (const b of g.map.powerBoxes.values()) {
+      const d = b.pos.distanceTo(a.pos);
+      if (d < bd && safe(b.pos)) { bd = d; best = b.pos; }
+    }
+    if (best) {
+      // stand a few steps away and shoot it
+      const dir = a.pos.clone().sub(best).setY(0).normalize().multiplyScalar(4);
+      return g.map.randomOpen((q) => q.distanceTo(best!.clone().add(dir)) < 3);
+    }
+    if (this.radius < this.startR * 0.95) return pointInCircle(g, this.center, this.radius * 0.55);
+    return null;
+  }
+
+  /** Idle bots shoot the closest power box they can see. */
+  botAssist(g: Game, a: Actor): void {
+    if (a.brain?.busy) return;
+    for (const b of g.map.powerBoxes.values()) {
+      const d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+      if (d > Math.min(9, a.weapon.def.range - 1)) continue;
+      a.facing = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+      a.wantFire = true;
+      return;
+    }
+  }
+
+  botUrgent(g: Game, a: Actor): THREE.Vector3 | null {
+    // in the gas: get out now, fight later
+    if (Math.hypot(a.pos.x - this.center.x, a.pos.z - this.center.z) > this.radius - 1) return pointInCircle(g, this.center, this.radius * 0.5);
+    return null;
   }
 
   canRespawn(): boolean {
@@ -696,7 +799,7 @@ export function createMode(id: string, mission?: unknown): GameMode {
     case 'flag': return new CaptureFlag();
     case 'zone': return new ZoneControl();
     case 'ladder': return new GunLadder();
-    case 'last': return new LastBlock();
+    case 'last': return new Showdown();
     case 'mission': return new MissionMode(mission as MissionSpec);
     default: return new TeamDeathmatch();
   }

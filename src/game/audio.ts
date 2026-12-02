@@ -293,7 +293,13 @@ export class Sfx {
     this.tone('sine', 3700, 2400, 0.06, 0.24, 0.03);
   }
 
-  pickup(kind: 'health' | 'money' | 'intel' | 'grenade' | 'shield' | 'armor'): void {
+  pickup(kind: 'health' | 'money' | 'intel' | 'grenade' | 'shield' | 'armor' | 'power'): void {
+    if (kind === 'power') {
+      // rising power-up arpeggio
+      [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.07, 0.08, i * 0.045, 0.25));
+      this.tone('sine', 180, 360, 0.25, 0.14);
+      return;
+    }
     if (kind === 'grenade') {
       this.tone('triangle', 2400, 2300, 0.1, 0.08);
       this.tone('triangle', 3200, 3100, 0.1, 0.1, 0.07);
@@ -336,6 +342,13 @@ export class Sfx {
       this.hiss('highpass', 1800, 3000, 0.25, 0.05);
       this.tone('square', 500, 300, 0.05, 0.04, 0.05);
     }
+  }
+
+  /** weapon swap: metallic clack */
+  swap(): void {
+    this.hiss('bandpass', 2600, 1800, 0.06, 0.12);
+    this.tone('square', 220, 160, 0.04, 0.05);
+    this.tone('triangle', 900, 700, 0.05, 0.06, 0.06);
   }
 
   ui(): void {

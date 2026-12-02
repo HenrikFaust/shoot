@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { viewport } from '../viewport';
 import { Actor, TEAM_CSS } from '../game/actor';
+import type { WeaponDef } from '../game/weapons';
+import { weaponIcon } from './weaponIcons';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
@@ -27,11 +30,13 @@ export class Hud {
   private armorEl = $('armor');
   private armorFill = $('armorFill');
   private weaponName = $('weaponName');
+  private switcher = $('weaponSwitch');
   private ammo = $('ammo');
   private reloadBar = $('reloadBar');
   private floaters = $('floaters');
   private crosshair = $('crosshair');
   private vignette = $('vignette');
+  private poisonFx = $('poisonFx');
 
   private objectives = $('objectives');
   readonly minimapCanvas = $('minimap') as HTMLCanvasElement;
@@ -162,8 +167,45 @@ export class Hud {
     this.lowHp = v > 0 && pct <= 35;
   }
 
+  /** Letterboxed "best play" overlay shown before the results. */
+  replay(on: boolean, title: string, sub: string): void {
+    const el = $('replayBar');
+    el.classList.toggle('hidden', !on);
+    if (!on) return;
+    $('rbTitle').textContent = title;
+    $('rbSub').textContent = sub;
+    $('rbKill').textContent = '';
+  }
+
+  replayKill(text: string): void {
+    const el = $('rbKill');
+    el.textContent = text;
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+  }
+
+  setPoison(on: boolean): void {
+    if (this.last.poison === String(on)) return;
+    this.last.poison = String(on);
+    this.poisonFx.classList.toggle('on', on);
+  }
+
   setWeapon(name: string): void {
     this.text(this.weaponName, 'wn', name);
+  }
+
+  /** Weapon switcher at the top: current weapon big, the other one small next to it. */
+  setLoadout(defs: WeaponDef[], slot: number): void {
+    this.setWeapon(defs[slot].name);
+    const el = this.switcher;
+    el.classList.toggle('hidden', defs.length < 2);
+    if (defs.length < 2) return;
+    el.innerHTML = defs.map((d, i) => `<div class="ws-slot${i === slot ? ' on' : ''}" style="--wc:#${d.ui.toString(16).padStart(6, '0')}">
+      <img src="${weaponIcon(d.id)}" alt=""><span>${d.name}</span><em>${i === 0 ? 'Primary' : 'Secondary'}</em></div>`).join('') + '<i class="ws-hint">⇆</i>';
+    el.classList.remove('swapped');
+    void el.offsetWidth;
+    el.classList.add('swapped');
   }
 
   /** reload < 0 means not reloading, otherwise progress 0..1 */
@@ -242,7 +284,7 @@ export class Hud {
   }
 
   update(dt: number, camera: THREE.Camera): void {
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = viewport.w, H = viewport.h;
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
       f.t += dt;

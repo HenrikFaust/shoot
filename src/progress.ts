@@ -60,12 +60,12 @@ export const SKINS: Skin[] = [
 ];
 
 export const EMOTES = [
-  { id: 'wave', name: 'Wave' },
-  { id: 'salute', name: 'Salute' },
-  { id: 'cheer', name: 'Cheer' },
-  { id: 'dance', name: 'Dance' },
-  { id: 'spin', name: 'Spin' },
-  { id: 'flex', name: 'Flex' },
+  { id: 'wave', name: 'Wave', icon: '👋' },
+  { id: 'salute', name: 'Salute', icon: '🫡' },
+  { id: 'cheer', name: 'Cheer', icon: '🎉' },
+  { id: 'dance', name: 'Dance', icon: '🕺' },
+  { id: 'spin', name: 'Spin', icon: '🌀' },
+  { id: 'flex', name: 'Flex', icon: '💪' },
 ] as const;
 export type EmoteId = (typeof EMOTES)[number]['id'];
 

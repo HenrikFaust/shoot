@@ -79,6 +79,11 @@ export class BotBrain {
     return best;
   }
 
+  /** fighting someone right now */
+  get busy(): boolean {
+    return this.target !== null;
+  }
+
   /** Where the bot is currently walking to. */
   get destination(): Vector3 | null {
     return this.pathGoal;
@@ -108,7 +113,7 @@ export class BotBrain {
     let best: Actor | null = null;
     let bestD = Infinity;
     for (const o of g.actors) {
-      if (!o.alive || o.team === a.team || !o.visible[a.team]) continue;
+      if (!o.alive || o.squad === a.squad || !o.visible[a.team]) continue;
       const dist = Math.hypot(o.pos.x - a.pos.x, o.pos.z - a.pos.z);
       if (dist > d.sight || dist >= bestD) continue;
       if (g.map.lineOfSight(a.pos.x, a.pos.z, o.pos.x, o.pos.z)) {
@@ -125,7 +130,7 @@ export class BotBrain {
     if (best && now > this.sharedAt) {
       this.sharedAt = now + 1.5;
       for (const t of g.actors) {
-        if (t !== a && t.alive && t.team === a.team && t.brain && t.pos.distanceTo(a.pos) < 26) t.brain.hear(best.pos);
+        if (t !== a && t.alive && t.squad === a.squad && t.brain && t.pos.distanceTo(a.pos) < 26) t.brain.hear(best.pos);
       }
     }
 

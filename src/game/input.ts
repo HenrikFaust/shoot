@@ -1,6 +1,8 @@
 import { Vector2 } from 'three';
+import { toLocal, viewport } from '../viewport';
 
 type Side = 'move' | 'aim';
+type AimBtn = 'grenade' | 'super';
 const STICK_R = 60;
 
 /** Keyboard + mouse on desktop, two virtual sticks on touch screens. */
@@ -21,6 +23,8 @@ export class Input {
   private superQueued = false;
   private grenadeQueued = false;
   private tapFireQueued = false;
+  /** -1 none, 0/1 pick that slot, 2 toggle */
+  private swapQueued = -1;
   private lastTouch = 0;
   private ids: Record<Side, number | null> = { move: null, aim: null };
   private origin: Record<Side, { x: number; y: number; t: number; maxLen: number }> = {
@@ -38,6 +42,12 @@ export class Input {
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyE' || e.code === 'KeyQ' || e.code === 'Space') this.superQueued = true;
       if (e.code === 'KeyG' || e.code === 'KeyF') this.grenadeQueued = true;
+      if (e.code === 'Digit1') this.swapQueued = 0;
+      if (e.code === 'Digit2') this.swapQueued = 1;
+      if (e.code === 'KeyX' || e.code === 'Tab') {
+        e.preventDefault();
+        this.swapQueued = 2;
+      }
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -49,8 +59,7 @@ export class Input {
     const touchedRecently = () => performance.now() - this.lastTouch < 1000;
     window.addEventListener('mousemove', (e) => {
       if (touchedRecently()) return;
-      this.mouseX = e.clientX;
-      this.mouseY = e.clientY;
+      [this.mouseX, this.mouseY] = toLocal(e.clientX, e.clientY);
       this.mouseActive = true;
     });
     window.addEventListener('mousedown', (e) => {
@@ -61,6 +70,13 @@ export class Input {
     });
     window.addEventListener('mouseup', () => (this.mouseDown = false));
     window.addEventListener('contextmenu', (e) => e.preventDefault());
+    let wheelAt = 0;
+    window.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) < 4 || performance.now() - wheelAt < 250) return;
+      if (e.target instanceof Element && e.target.closest('.screen, #shell')) return;
+      wheelAt = performance.now();
+      this.swapQueued = 2;
+    }, { passive: true });
 
     const opts = { passive: false } as const;
     touchLayer.addEventListener('touchstart', this.onTouchStart, opts);
@@ -80,14 +96,15 @@ export class Input {
     e.preventDefault();
     this.lastTouch = performance.now();
     for (const t of Array.from(e.changedTouches)) {
-      const side: Side = t.clientX < window.innerWidth / 2 ? 'move' : 'aim';
+      const [x, y] = toLocal(t.clientX, t.clientY);
+      const side: Side = x < viewport.w / 2 ? 'move' : 'aim';
       if (this.ids[side] !== null) continue;
       this.ids[side] = t.identifier;
-      this.origin[side] = { x: t.clientX, y: t.clientY, t: performance.now(), maxLen: 0 };
+      this.origin[side] = { x, y, t: performance.now(), maxLen: 0 };
       const el = this.els[side];
       el.classList.add('active');
-      el.style.left = `${t.clientX}px`;
-      el.style.top = `${t.clientY}px`;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
       if (side === 'aim') {
         this.aimActive = true;
         this.aimStick.set(0, 0);
@@ -102,8 +119,9 @@ export class Input {
       const side = this.sideOf(t.identifier);
       if (!side) continue;
       const o = this.origin[side];
-      let dx = (t.clientX - o.x) / STICK_R;
-      let dy = (t.clientY - o.y) / STICK_R;
+      const [x, y] = toLocal(t.clientX, t.clientY);
+      let dx = (x - o.x) / STICK_R;
+      let dy = (y - o.y) / STICK_R;
       const len = Math.hypot(dx, dy);
       if (len > 1) {
         dx /= len;
@@ -154,7 +172,7 @@ export class Input {
   }
 
   mouseNdc(out: Vector2): Vector2 {
-    return out.set((this.mouseX / window.innerWidth) * 2 - 1, -(this.mouseY / window.innerHeight) * 2 + 1);
+    return out.set((this.mouseX / viewport.w) * 2 - 1, -(this.mouseY / viewport.h) * 2 + 1);
   }
 
   consumeReload(): boolean {
@@ -169,9 +187,75 @@ export class Input {
     return r;
   }
 
+  /**
+   * Grenade and super buttons work like a third stick: tap = auto aim,
+   * press and drag = aim yourself, release to throw / fire.
+   */
+  readonly btnAim: Record<AimBtn, { active: boolean; v: Vector2; id: number | null; x: number; y: number; maxLen: number }> = {
+    grenade: { active: false, v: new Vector2(), id: null, x: 0, y: 0, maxLen: 0 },
+    super: { active: false, v: new Vector2(), id: null, x: 0, y: 0, maxLen: 0 },
+  };
+  private releasedAim: Record<AimBtn, Vector2 | null> = { grenade: null, super: null };
+
+  private bindAimButton(el: HTMLElement, kind: AimBtn, queue: () => void): void {
+    const st = this.btnAim[kind];
+    const opts = { passive: false } as const;
+    el.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.lastTouch = performance.now();
+      const t = e.changedTouches[0];
+      if (st.id !== null) return;
+      [st.x, st.y] = toLocal(t.clientX, t.clientY);
+      st.id = t.identifier;
+      st.active = true;
+      st.maxLen = 0;
+      st.v.set(0, 0);
+    }, opts);
+    el.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== st.id) continue;
+        const [x, y] = toLocal(t.clientX, t.clientY);
+        let dx = (x - st.x) / STICK_R, dy = (y - st.y) / STICK_R;
+        const len = Math.hypot(dx, dy);
+        if (len > 1) { dx /= len; dy /= len; }
+        st.maxLen = Math.max(st.maxLen, Math.min(1, len));
+        st.v.set(dx, dy);
+      }
+    }, opts);
+    const end = (e: TouchEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== st.id) continue;
+        st.id = null;
+        st.active = false;
+        // dragged back to the middle = cancel
+        if (st.maxLen > 0.3 && st.v.length() < 0.2) continue;
+        this.releasedAim[kind] = st.maxLen > 0.3 ? st.v.clone() : null;
+        queue();
+      }
+    };
+    el.addEventListener('touchend', end, opts);
+    el.addEventListener('touchcancel', end, opts);
+    el.addEventListener('click', () => {
+      if (performance.now() - this.lastTouch < 600) return;
+      this.releasedAim[kind] = null;
+      queue();
+    });
+  }
+
+  /** Direction the button was dragged to before release (null = tap / keyboard). */
+  takeAim(kind: AimBtn): Vector2 | null {
+    const v = this.releasedAim[kind];
+    this.releasedAim[kind] = null;
+    return v;
+  }
+
   bindGrenadeButton(el: HTMLElement): void {
-    el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.grenadeQueued = true; }, { passive: false });
-    el.addEventListener('click', () => (this.grenadeQueued = true));
+    this.bindAimButton(el, 'grenade', () => (this.grenadeQueued = true));
   }
 
   consumeSuper(): boolean {
@@ -182,8 +266,41 @@ export class Input {
 
   /** wires the on-screen super button */
   bindSuperButton(el: HTMLElement): void {
-    el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.superQueued = true; }, { passive: false });
-    el.addEventListener('click', () => (this.superQueued = true));
+    this.bindAimButton(el, 'super', () => (this.superQueued = true));
+  }
+
+  consumeSwap(): number {
+    const r = this.swapQueued;
+    this.swapQueued = -1;
+    return r;
+  }
+
+  /** The weapon switcher at the top: swipe sideways or tap to swap. */
+  bindSwapControl(el: HTMLElement): void {
+    let sx = 0, sy = 0, id: number | null = null;
+    const opts = { passive: false } as const;
+    el.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.lastTouch = performance.now();
+      const t = e.changedTouches[0];
+      id = t.identifier;
+      [sx, sy] = toLocal(t.clientX, t.clientY);
+    }, opts);
+    el.addEventListener('touchmove', (e) => { e.preventDefault(); e.stopPropagation(); }, opts);
+    el.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== id) continue;
+        id = null;
+        const [x, y] = toLocal(t.clientX, t.clientY);
+        if (Math.abs(x - sx) > 18 || Math.hypot(x - sx, y - sy) < 14) this.swapQueued = 2;
+      }
+    }, opts);
+    el.addEventListener('click', () => {
+      if (performance.now() - this.lastTouch > 600) this.swapQueued = 2;
+    });
   }
 
   consumeTapFire(): boolean {
@@ -196,5 +313,6 @@ export class Input {
     this.mouseDown = false;
     this.reloadQueued = false;
     this.tapFireQueued = false;
+    this.swapQueued = -1;
   }
 }

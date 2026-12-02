@@ -7,18 +7,25 @@ export interface CampaignSave {
   speedLvl: number;
   /** weapon id -> level (0 = not owned) */
   weapons: Record<string, number>;
+  /** primary slot ('' = none yet) */
   equipped: string;
+  /** secondary slot (pistols and SMGs) */
+  secondary: string;
 }
 
 export interface QuickSave {
   mode: string;
   map: string;
   difficulty: string;
+  /** primary weapon */
   weapon: string;
+  /** secondary weapon (pistols and SMGs) */
+  secondary: string;
 }
 
 import { DEFAULT_LOOK, Look } from './game/looks';
 import { Progress, defaultProgress } from './progress';
+import { WEAPONS, slotOf, weaponById } from './game/weapons';
 
 export interface Settings {
   music: number;
@@ -49,10 +56,11 @@ const XP_PER_RANK = 300;
 const defaults = (): SaveData => ({
   campaign: {
     money: 0, xp: 0, stars: {}, hpLvl: 0, speedLvl: 0,
-    weapons: { pistol: 1, smg: 0, rifle: 0, shotgun: 0, sniper: 0, rocket: 0, minigun: 0, crossbow: 0, water: 0 },
-    equipped: 'pistol',
+    weapons: Object.fromEntries(WEAPONS.map((w) => [w.id, w.id === 'pistol' ? 1 : 0])),
+    equipped: '',
+    secondary: 'pistol',
   },
-  quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle' },
+  quick: { mode: 'tdm', map: 'sandsturm', difficulty: 'normal', weapon: 'rifle', secondary: 'pistol' },
   settings: { music: 0.5, sfx: 0.8, shadows: true, shake: true, damageNumbers: true, minimap: true, quality: 1, post: true, aimAssist: 0.5, vibrate: true },
   look: { ...DEFAULT_LOOK },
   progress: defaultProgress(),
@@ -64,13 +72,30 @@ export function loadSave(): SaveData {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<SaveData>;
-      return {
+      const out: SaveData = {
         campaign: { ...d.campaign, ...p.campaign, weapons: { ...d.campaign.weapons, ...p.campaign?.weapons } },
         quick: { ...d.quick, ...p.quick },
         settings: { ...d.settings, ...p.settings },
         look: { ...d.look, ...p.look },
         progress: { ...d.progress, ...p.progress, stats: { ...d.progress.stats, ...p.progress?.stats } },
       };
+      // older saves had one weapon: sort it into the right slot
+      const known = (id: string) => WEAPONS.some((w) => w.id === id);
+      const q = out.quick;
+      if (!known(q.weapon)) q.weapon = 'rifle';
+      if (slotOf(weaponById(q.weapon)) === 'secondary') {
+        q.secondary = q.weapon;
+        q.weapon = 'rifle';
+      }
+      if (!known(q.secondary) || slotOf(weaponById(q.secondary)) !== 'secondary') q.secondary = 'pistol';
+      const c = out.campaign;
+      if (c.equipped && (!known(c.equipped) || slotOf(weaponById(c.equipped)) === 'secondary')) {
+        if (known(c.equipped)) c.secondary = c.equipped;
+        c.equipped = '';
+      }
+      if (!known(c.secondary) || slotOf(weaponById(c.secondary)) !== 'secondary' || !c.weapons[c.secondary]) c.secondary = 'pistol';
+      c.weapons.pistol = Math.max(1, c.weapons.pistol ?? 1);
+      return out;
     }
   } catch {
     /* storage unavailable: play without saving */

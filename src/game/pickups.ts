@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { toon } from './toon';
 
-export type PickupKind = 'health' | 'armor' | 'money' | 'intel' | 'grenade' | 'shield';
+export type PickupKind = 'health' | 'armor' | 'money' | 'intel' | 'grenade' | 'shield' | 'power';
 
 export interface Pickup {
   kind: PickupKind;
@@ -38,7 +38,7 @@ function cube(c: number, sx: number, sy: number, sz: number, x = 0, y = 0, z = 0
   return m;
 }
 
-const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, armor: 0x4f93ff, money: 0x7bed9f, intel: 0xffd23f, grenade: 0xff8a1f, shield: 0x7ff0ff };
+const RING_COLOR: Record<PickupKind, number> = { health: 0x5fe08a, armor: 0x4f93ff, money: 0x7bed9f, intel: 0xffd23f, grenade: 0xff8a1f, shield: 0x7ff0ff, power: 0x7dff4a };
 
 export function buildPickupMesh(kind: PickupKind): THREE.Group {
   const g = new THREE.Group();
@@ -67,6 +67,13 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
   } else if (kind === 'shield') {
     const bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7ff0ff).multiplyScalar(1.4), transparent: true, opacity: 0.55 }));
     item.add(bubble, cube(0xffffff, 0.3, 0.36, 0.08, 0, 0, 0));
+  } else if (kind === 'power') {
+    // glowing green power cube (Showdown): +10 % damage and HP
+    const core = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7dff4a).multiplyScalar(1.6) }));
+    core.scale.setScalar(0.34);
+    item.add(core, cube(0x2a7a1f, 0.56, 0.56, 0.56));
+    (item.children[1] as THREE.Mesh).material = new THREE.MeshToonMaterial({ color: 0x3fbf2a, transparent: true, opacity: 0.55 });
+    item.rotation.z = 0.6;
   } else if (kind === 'money') {
     item.add(cube(0x3fb950, 0.75, 0.16, 0.42, 0, -0.1, 0));
     item.add(cube(0x56d364, 0.75, 0.16, 0.42, 0.05, 0.07, 0.03));

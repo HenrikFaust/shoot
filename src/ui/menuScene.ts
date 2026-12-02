@@ -14,10 +14,7 @@ const ARMORY_X = 60;
 const VIEWER_X = 120;
 const PODIUM_X = 180;
 /** showroom background per weapon */
-export const WEAPON_COLORS: Record<string, number> = {
-  pistol: 0x8e5cff, smg: 0xff7a2f, rifle: 0x2f6fe4, shotgun: 0xf2a900, sniper: 0x1fa060,
-  rocket: 0xe0452b, minigun: 0x3a8f52, crossbow: 0x6a4cc4, water: 0x1f9be0,
-};
+export const WEAPON_COLORS: Record<string, number> = Object.fromEntries(WEAPONS.map((w) => [w.id, w.ui]));
 
 interface Pose {
   pos: THREE.Vector3;
@@ -124,7 +121,6 @@ export class MenuScene {
 
   private hero: CharacterModel;
   private heroWeapon = '';
-  private rack: { id: string; group: THREE.Group; base: THREE.Vector3 }[] = [];
   private viewerHolder = new THREE.Group();
   private viewerId = '';
   private viewerDecor = new THREE.Group();
@@ -141,7 +137,6 @@ export class MenuScene {
   private bulbs: THREE.Mesh[] = [];
   private viewerRays!: THREE.Mesh;
   private viewerRing!: THREE.Mesh;
-  private rackPlates = new Map<string, { plate: THREE.MeshToonMaterial; strip: THREE.MeshBasicMaterial; color: number }>();
   private sparks: THREE.Mesh[] = [];
   private nextGestureAt = 2;
   private clouds: THREE.Group[] = [];
@@ -149,8 +144,9 @@ export class MenuScene {
   private flags: THREE.Mesh[][] = [];
   private camLook = new THREE.Vector3(-2, 1.7, 0);
   private t = 0;
-  private raycaster = new THREE.Raycaster();
-  private v = new THREE.Vector3();
+  /** hero turning speed after a flick (rad/s) */
+  spinVel = 0;
+  dragging = false;
 
   constructor() {
     const s = this.scene;
@@ -163,7 +159,6 @@ export class MenuScene {
     this.buildLife();
     this.buildPodium();
     this.vfx = new Vfx(this.scene);
-    this.buildArmory();
     this.buildViewer();
     this.camera.position.copy(this.camPos);
   }
@@ -312,114 +307,6 @@ export class MenuScene {
     s.add(sun, sun.target);
   }
 
-  private buildArmory(): void {
-    const s = this.scene, X = ARMORY_X;
-    // dark slat wall with a neon sign: weapons sit on coloured, backlit cards
-    const slats = canvasTexture((g) => {
-      g.fillStyle = '#2a3354';
-      g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#222a47';
-      g.fillRect(0, 28, 64, 8);
-      g.fillStyle = 'rgba(255,255,255,0.06)';
-      g.fillRect(0, 26, 64, 2);
-    }, 64, [10, 7]);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(17, 9.6, 0.4), toon({ map: slats }));
-    wall.position.set(X, 4.6, -0.4);
-    wall.receiveShadow = true;
-    s.add(wall);
-    // metal frame with hazard stripes along the bottom
-    const frame = 0x8d97ab;
-    s.add(boxMesh(frame, 17.6, 0.45, 0.8, X, 9.45, -0.1));
-    s.add(boxMesh(frame, 0.45, 9.6, 0.8, X - 8.75, 4.6, -0.1));
-    s.add(boxMesh(frame, 0.45, 9.6, 0.8, X + 8.75, 4.6, -0.1));
-    const hazard = canvasTexture((g) => {
-      g.fillStyle = '#ffd23f';
-      g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#141a26';
-      for (let i = -64; i < 128; i += 32) {
-        g.beginPath();
-        g.moveTo(i, 64);
-        g.lineTo(i + 16, 64);
-        g.lineTo(i + 80, 0);
-        g.lineTo(i + 64, 0);
-        g.closePath();
-        g.fill();
-      }
-    }, 64, [14, 1]);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.7, 1.2), toon({ map: hazard }));
-    base.position.set(X, 0.35, 0.05);
-    s.add(base);
-    // neon sign
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 1.3),
-      new THREE.MeshBasicMaterial({ map: textTexture('ARMORY', 512, 128, '#ffe2c4', '#ff7a1a', '900 92px Rubik, Impact, sans-serif'), transparent: true, color: new THREE.Color(1.6, 1.4, 1.3) }),
-    );
-    sign.position.set(X, 8.55, -0.15);
-    s.add(sign);
-    // LED strip under the top frame
-    const led = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe8c0).multiplyScalar(2.2) }));
-    led.position.set(X, 9.15, 0.1);
-    s.add(led);
-
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), toon({ color: 0x5b6478 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(X, 0, 5);
-    floor.receiveShadow = true;
-    s.add(floor);
-    // side walls so nothing empty shows on wide screens
-    for (const sx of [-1, 1]) {
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.4, 12, 14), toon({ color: 0x39425f }));
-      side.position.set(X + sx * 13, 6, 4);
-      side.rotation.y = sx * 0.5;
-      s.add(side);
-    }
-
-    const slots: [number, number][] = [[-5.4, 7.0], [0, 7.0], [5.4, 7.0], [-5.4, 4.6], [0, 4.6], [5.4, 4.6], [-5.4, 2.2], [0, 2.2], [5.4, 2.2]];
-    WEAPONS.forEach((def, i) => {
-      const [sx, sy] = slots[i];
-      const holder = new THREE.Group();
-      // backlit card in the weapon's colour
-      const color = WEAPON_COLORS[def.id] ?? 0x2f6fe4;
-      const plateMat = toon({ color });
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(4.9, 2.1, 0.16), plateMat);
-      plate.position.set(0, 0.05, -0.45);
-      const inner = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.8, 0.05), toon({ color: new THREE.Color(color).lerp(new THREE.Color(0x1d2440), 0.55) }));
-      inner.position.set(0, 0.1, -0.35);
-      const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.4) });
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 0.06), stripMat);
-      strip.position.set(0, -0.92, -0.3);
-      holder.add(plate, inner, strip);
-      this.rackPlates.set(def.id, { plate: plateMat, strip: stripMat, color });
-      const gun = buildGun(def);
-      const len = gun.userData.length as number;
-      const target = 1.2 + def.gunLength * 1.4;
-      gun.scale.setScalar(target / len);
-      gun.rotation.y = Math.PI / 2;
-      gun.position.x = target / 2;
-      holder.add(gun);
-      for (const hx of [-0.9, 0.9]) holder.add(boxMesh(0xb0b6c2, 0.12, 0.5, 0.35, hx, 0.55, -0.15));
-      holder.position.set(X + sx, sy, 0.3);
-      holder.userData.weaponId = def.id;
-      s.add(holder);
-      this.rack.push({ id: def.id, group: holder, base: holder.position.clone() });
-    });
-
-    const lamp = new THREE.SpotLight(0xfff1d6, 70, 32, 0.85, 0.6, 1.2);
-    lamp.position.set(X, 11, 10);
-    lamp.target.position.set(X, 4.5, 0);
-    lamp.castShadow = true;
-    lamp.shadow.mapSize.set(1024, 1024);
-    s.add(lamp, lamp.target);
-  }
-
-  /** Locked guns go grey, the equipped one gets a green light strip. */
-  setRackState(id: string, state: 'open' | 'equipped' | 'locked'): void {
-    const r = this.rackPlates.get(id);
-    if (!r) return;
-    r.plate.color.setHex(state === 'locked' ? 0x4a5168 : r.color);
-    r.strip.color.setHex(state === 'equipped' ? 0x3fff8a : state === 'locked' ? 0x30364a : 0xffffff).multiplyScalar(state === 'locked' ? 1 : 1.6);
-  }
-
   private buildViewer(): void {
     const s = this.scene, X = VIEWER_X;
     // slowly turning sunburst behind the gun
@@ -536,7 +423,7 @@ export class MenuScene {
   }
 
   /** Winners on the podium, cheering, with confetti. Order: 1st, 2nd, 3rd. */
-  showPodium(entries: { look: Look; team: 0 | 1; weapon: string }[]): void {
+  showPodium(entries: { look: Look; team: 0 | 1; weapon: string; mvp?: boolean }[]): void {
     for (const m of this.podiumCrew) {
       this.scene.remove(m.root);
       m.dispose();
@@ -549,6 +436,16 @@ export class MenuScene {
       m.root.position.set(PODIUM_X + spots[i][0], spots[i][1], 0);
       m.root.rotation.y = i === 1 ? 0.3 : i === 2 ? -0.3 : 0;
       m.gesture = moves[i];
+      if (e.mvp) {
+        // floating gold MVP sign over the best player of the match
+        const sign = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: textTexture('★ MVP', 256, 96, '#ffd23f', '#141a26', '900 64px Rubik, Impact, sans-serif'), transparent: true, depthTest: false,
+        }));
+        sign.scale.set(2.4, 0.9, 1);
+        sign.position.set(0, 4.7, 0);
+        sign.renderOrder = 20;
+        m.root.add(sign);
+      }
       this.scene.add(m.root);
       this.podiumCrew.push(m);
     });
@@ -570,6 +467,16 @@ export class MenuScene {
 
   private lastWeapon = '';
   private emoteUntil = 0;
+  private emoteZoom = 0;
+  private v3 = new THREE.Vector3();
+
+  /** Screen position just above the hero's head (for the emote bubble). */
+  heroHeadScreen(w: number, h: number): { x: number; y: number; on: boolean } {
+    this.v3.copy(this.hero.root.position);
+    this.v3.y += 4.3 * this.hero.root.scale.y;
+    this.v3.project(this.camera);
+    return { x: ((this.v3.x + 1) / 2) * w, y: ((1 - this.v3.y) / 2) * h, on: this.emoteUntil > 0 && this.view === 'lobby' };
+  }
 
   /** Lobby emote: the hero performs it for a few seconds. */
   playEmote(g: 'wave' | 'salute' | 'cheer' | 'dance' | 'spin' | 'flex'): void {
@@ -649,8 +556,11 @@ export class MenuScene {
       this.viewerHolder.clear();
       const gun = buildGun(weaponById(weaponId), true, this.weaponSkins[weaponId]);
       const len = gun.userData.length as number;
-      gun.scale.setScalar(4.4 / len);
-      gun.position.z = 2.2;
+      // fit by the largest side and center it, so long guns don't leave the card while spinning
+      const size = new THREE.Box3().setFromObject(gun).getSize(new THREE.Vector3());
+      gun.scale.setScalar(Math.min(4.4 / len, 2.7 / Math.max(size.z, size.y * 1.6, 0.01)));
+      const c = new THREE.Box3().setFromObject(gun).getCenter(new THREE.Vector3());
+      gun.position.sub(c);
       this.viewerHolder.add(gun);
     }
   }
@@ -707,25 +617,34 @@ export class MenuScene {
     this.t += dt;
     const sway = this.view === 'lobby' || this.view === 'campaign' ? Math.sin(this.t * 0.3) * 0.15 : 0;
     this.animateLife(dt);
-    this.camera.position.set(this.camPos.x + sway, this.camPos.y, this.camPos.z);
-    this.camera.lookAt(this.camLook);
+    // while the hero emotes in the lobby the camera moves in so you can see it
+    const emoting = this.view === 'lobby' && this.emoteUntil > 0;
+    this.emoteZoom += ((emoting ? 1 : 0) - this.emoteZoom) * Math.min(1, dt * 3);
+    const e = this.emoteZoom * this.emoteZoom * (3 - 2 * this.emoteZoom);
+    const z = e * 0.26;
+    this.camera.position.set(
+      this.camPos.x + sway + (this.camLook.x - this.camPos.x) * z,
+      this.camPos.y + (this.camLook.y + 1.2 - this.camPos.y) * z,
+      this.camPos.z + (this.camLook.z - this.camPos.z) * z,
+    );
+    this.v3.copy(this.camLook);
+    this.v3.y += 1.0 * e;
+    this.v3.x += (this.hero.root.position.x - this.camLook.x) * e * 0.25;
+    this.camera.lookAt(this.v3);
 
-    if (this.view === 'wardrobe') this.hero.root.rotation.y = this.heroSpin;
-    else this.hero.root.rotation.y = -0.8 + Math.sin(this.t * 0.6) * 0.1;
+    // drag to spin the hero (lobby and wardrobe); a flick keeps it turning for a moment
+    if (!this.dragging) {
+      this.heroSpin += this.spinVel * dt;
+      this.spinVel *= Math.exp(-3.5 * dt);
+    }
+    const base = this.view === 'wardrobe' ? 0 : -0.8 + Math.sin(this.t * 0.6) * 0.1 * Math.exp(-Math.abs(this.spinVel));
+    this.hero.root.rotation.y = base + this.heroSpin;
     if (this.emoteUntil && this.t > this.emoteUntil) {
       this.emoteUntil = 0;
       this.hero.gesture = 'idle';
     }
     this.hero.update(dt, 0);
 
-    for (const r of this.rack) {
-      const hov = r.id === this.hovered;
-      const tgt = hov ? 1.08 : 1;
-      const sc = r.group.scale.x + (tgt - r.group.scale.x) * Math.min(1, dt * 12);
-      r.group.scale.setScalar(sc);
-      r.group.position.z = r.base.z + (hov ? 0.4 : 0);
-      r.group.rotation.z = hov ? Math.sin(this.t * 3) * 0.03 : 0;
-    }
     this.viewerHolder.rotation.y += dt * 0.7;
     this.viewerRays.rotation.z += dt * 0.05;
     this.podiumRays.rotation.z = 0;
@@ -770,24 +689,5 @@ export class MenuScene {
     this.vfx.update(dt);
   }
 
-  /** Weapon id under the given normalized device coordinates (armory only). */
-  pick(ndc: THREE.Vector2): string | null {
-    if (this.view !== 'armory') return null;
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.rack.map((r) => r.group), true);
-    for (const h of hits) {
-      let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.weaponId) o = o.parent;
-      if (o) return o.userData.weaponId as string;
-    }
-    return null;
-  }
 
-  /** Screen positions for the HTML name plates under each wall weapon. */
-  rackLabels(w: number, h: number): { id: string; x: number; y: number }[] {
-    return this.rack.map((r) => {
-      this.v.set(r.base.x, r.base.y - 0.75, r.base.z).project(this.camera);
-      return { id: r.id, x: ((this.v.x + 1) / 2) * w, y: ((1 - this.v.y) / 2) * h };
-    });
-  }
 }

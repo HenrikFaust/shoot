@@ -5,17 +5,19 @@ import { Game, MatchOptions, MatchResult } from './game/Game';
 import { Input } from './game/input';
 import { Sfx } from './game/audio';
 import { Hud } from './ui/hud';
-import { MenuScene, WEAPON_COLORS } from './ui/menuScene';
+import { MenuScene } from './ui/menuScene';
 import { loadAssets } from './game/assets';
+import { makeWeaponIcons, weaponIcon } from './ui/weaponIcons';
 import { PostFX } from './game/postfx';
 import { MODE_COLORS, modeArt } from './ui/modeArt';
 import { mapThumb, renderMapThumbs } from './ui/mapThumbs';
 import { DIFFICULTIES } from './game/bot';
-import { WEAPONS, levelStats, weaponById } from './game/weapons';
+import { CLASSES, RARITY, WEAPONS, WeaponClass, dps, levelStats, slotOf, weaponById } from './game/weapons';
 import { MAPS, mapById } from './game/maps';
 import { MODES } from './game/modes';
 import { loadSave, rankInfo, writeSave } from './save';
 import { ACCESSORIES, COSTUMES, FACES, HAIR_COLORS, HATS, Look, PANTS_COLORS, SKIN_TONES } from './game/looks';
+import { measureViewport, toLocal, viewport } from './viewport';
 import {
   EMOTES, NEWS, PASS, QUEST_CASH, QUEST_XP, Reward, SKINS, TIERS, XP_PER_TIER, applyMatch, favouriteWeapon,
   refreshQuests, rewardName, tierOf, tierProgress,
@@ -43,6 +45,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const input = new Input($('touch'), $('stickL'), $('stickR'), $('reloadBtn'));
 input.bindSuperButton($('superBtn'));
 input.bindGrenadeButton($('grenadeBtn'));
+input.bindSwapControl($('weaponSwitch'));
+$('rbSkip').addEventListener('click', () => { sfx.ui(); game?.skipReplay(); });
 const postfx = new PostFX(renderer);
 const hud = new Hud();
 const sfx = new Sfx();
@@ -52,6 +56,7 @@ await loadAssets((done, total) => {
   const el = document.getElementById('loadingBar');
   if (el) el.style.width = `${(done / total) * 100}%`;
 });
+makeWeaponIcons();
 document.getElementById('loading')?.remove();
 const menu = new MenuScene();
 const save = loadSave();
@@ -66,8 +71,11 @@ let game: Game | null = null;
 let screen: Screen = 'home';
 /** quick play picks any weapon; the campaign buys and levels them */
 let armoryCtx: 'quick' | 'campaign' = 'quick';
-let weaponId = 'pistol';
+let weaponId = '';
 let briefMission = -1;
+/** the weapon the hero holds in the menu: your primary (or the secondary if there is none) */
+const heroWeapon = () => (armoryCtx === 'campaign' ? camp.equipped || camp.secondary : save.quick.weapon);
+const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 let lastMatch: { opts: MatchOptions; mission: Mission | null; returnTo?: Screen } | null = null;
 
 document.body.classList.toggle('touch', input.isTouch);
@@ -82,28 +90,22 @@ function applySettings() {
 }
 
 function resize() {
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  postfx.setSize(window.innerWidth, window.innerHeight);
-  menu.resize(window.innerWidth / window.innerHeight);
-  game?.resize(window.innerWidth, window.innerHeight);
+  measureViewport(input.isTouch);
+  // phones (sideways, or upright and turned by CSS) get the Brawl-Stars-like layout
+  document.body.classList.toggle('phone', viewport.h <= 520 && viewport.w > viewport.h);
+  const { w, h } = viewport;
+  renderer.setSize(w, h, false);
+  postfx.setSize(w, h);
+  menu.resize(w / h);
+  game?.resize(w, h);
 }
 window.addEventListener('resize', resize);
-
-// phones held sideways get a Brawl-Stars-like layout; upright phones get a nudge to rotate
-const phoneQuery = window.matchMedia('(max-height: 520px) and (orientation: landscape)');
-const uprightQuery = window.matchMedia('(max-width: 560px) and (orientation: portrait)');
-let rotateDismissed = false;
-function applyFormFactor() {
-  document.body.classList.toggle('phone', phoneQuery.matches);
-  $('rotateHint').classList.toggle('hidden', !(input.isTouch && uprightQuery.matches) || rotateDismissed);
-}
-phoneQuery.addEventListener('change', applyFormFactor);
-uprightQuery.addEventListener('change', applyFormFactor);
-$('rotateDismiss').addEventListener('click', () => {
-  rotateDismissed = true;
-  applyFormFactor();
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+// Android can lock the orientation once the game runs fullscreen; iOS relies on the CSS turn
+document.addEventListener('fullscreenchange', () => {
+  const o = window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+  if (document.fullscreenElement) o.lock?.('landscape').catch(() => {});
 });
-applyFormFactor();
 applySettings();
 
 function persist() {
@@ -126,9 +128,10 @@ function go(to: Screen) {
   for (const p of PANES) $(`pane-${p}`).classList.toggle('hidden', p !== to);
   document.querySelectorAll<HTMLElement>('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === to));
   for (const m of MODALS) $(m).classList.add('hidden');
-  menu.setView(to === 'armory' ? 'armory' : to === 'weaponPage' ? 'weapon' : to === 'skins' ? 'wardrobe' : to === 'campaign' ? 'campaign' : 'lobby', weaponId);
+  if (to === 'armory' && !weaponId) weaponId = heroWeapon();
+  menu.setView(to === 'armory' || to === 'weaponPage' ? 'weapon' : to === 'skins' ? 'wardrobe' : to === 'campaign' ? 'campaign' : 'lobby', weaponId);
   menu.hovered = null;
-  menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
+  menu.setHeroWeapon(heroWeapon());
   sfx.music.play('menu');
   renderChips();
   if (to === 'home') {
@@ -242,12 +245,12 @@ function renderPlay() {
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
   $('playModeName').textContent = mode.name;
   $('playModeDesc').textContent = `${mode.desc} · ${mapById(q.map).name}`;
-  $('playWeapon').textContent = weaponById(q.weapon).name;
+  $('playWeapon').textContent = `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;
 }
 
 $('playStart').addEventListener('click', () => {
   const q = save.quick;
-  startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon }, null);
+  startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon, secondary: q.secondary }, null);
 });
 
 // ---------------------------------------------------------------- campaign tab
@@ -285,7 +288,8 @@ function renderCampaign() {
     `${m.spec.lives} lives`, `${m.reward} $`].map((t) => `<span>${esc(t)}</span>`).join('');
   $('briefObjectives').innerHTML = m.spec.objectives.map((o) => `<li>${esc(o.label)}</li>`).join('');
   $('briefTasks').innerHTML = starTexts(m).map((t, k) => `<li class="${k < got ? 'done' : ''}">${esc(t)}</li>`).join('');
-  $('briefWeapon').textContent = `${weaponById(camp.equipped).name} · Lv ${camp.weapons[camp.equipped]}`;
+  $('briefWeapon').textContent = [camp.equipped, camp.secondary].filter(Boolean)
+    .map((id) => `${weaponById(id).name} Lv ${camp.weapons[id]}`).join(' + ');
 
   const ups = $('upgrades');
   ups.innerHTML = '';
@@ -325,8 +329,10 @@ $('briefStart').addEventListener('click', () => {
   const m = MISSIONS[briefMission];
   startMatch({
     mode: 'mission', map: m.map, difficulty: m.difficulty, blue: 1, red: 0, mission: m.spec,
-    weapon: camp.equipped,
-    weaponLevel: camp.weapons[camp.equipped],
+    weapon: camp.equipped || camp.secondary,
+    weaponLevel: camp.weapons[camp.equipped || camp.secondary],
+    secondary: camp.equipped ? camp.secondary : undefined,
+    secondaryLevel: camp.weapons[camp.secondary],
     maxHp: 100 + camp.hpLvl * HP_PER_LEVEL,
     speedMul: 1 + camp.speedLvl * SPEED_PER_LEVEL,
     campaign: true,
@@ -335,14 +341,61 @@ $('briefStart').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- weapons tab
 
+let armFilter: WeaponClass | 'all' = 'all';
+
 function renderArmory() {
   seg($('armoryCtx'), [{ id: 'quick', label: 'Quick play' }, { id: 'campaign', label: 'Campaign' }], armoryCtx, (id) => {
     armoryCtx = id as 'quick' | 'campaign';
-    menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon);
+    menu.setHeroWeapon(heroWeapon());
     renderArmory();
   });
-  $('armoryHint').textContent = armoryCtx === 'quick' ? 'All weapons unlocked · tap one' : 'Buy and upgrade with mission cash';
-  renderArmoryLabels(true);
+  const quick = armoryCtx === 'quick';
+  const slots = quick ? { primary: save.quick.weapon, secondary: save.quick.secondary } : { primary: camp.equipped, secondary: camp.secondary };
+  for (const [key, el] of [['primary', $('loPrimary')], ['secondary', $('loSecondary')]] as const) {
+    const id = slots[key];
+    const label = key === 'primary' ? 'Primary' : 'Secondary';
+    if (!id) {
+      el.style.setProperty('--wc', '#3a4560');
+      el.innerHTML = `<small>${label}</small><b>Empty</b><span class="lo-sub">Buy a rifle, shotgun or sniper</span>`;
+    } else {
+      const w = weaponById(id);
+      el.style.setProperty('--wc', hex(w.ui));
+      el.innerHTML = `<small>${label}</small><img src="${weaponIcon(id)}" alt=""><b>${esc(w.name)}</b><span class="lo-sub">${quick ? CLASSES.find((c) => c.id === w.cls)!.name : `Level ${camp.weapons[id]}`}</span>`;
+    }
+    el.onclick = () => {
+      sfx.select();
+      armFilter = CLASSES.find((c) => c.slot === key)!.id;
+      renderArmory();
+    };
+  }
+  const chips = [{ id: 'all', label: 'All' }, ...CLASSES.map((c) => ({ id: c.id, label: `${c.icon} ${c.plural}` }))];
+  $('armFilter').innerHTML = chips.map((c) => `<button class="af-chip${armFilter === c.id ? ' on' : ''}" data-f="${c.id}">${c.label}</button>`).join('');
+  $('armFilter').querySelectorAll<HTMLElement>('.af-chip').forEach((b) => (b.onclick = () => {
+    sfx.select();
+    armFilter = b.dataset.f as WeaponClass | 'all';
+    renderArmory();
+  }));
+  const grid = $('armGrid');
+  grid.innerHTML = '';
+  for (const w of WEAPONS) {
+    if (armFilter !== 'all' && w.cls !== armFilter) continue;
+    const lvl = camp.weapons[w.id] ?? 0;
+    const locked = !quick && lvl === 0;
+    const eq = slots.primary === w.id ? 'Primary' : slots.secondary === w.id ? 'Secondary' : '';
+    const meta = quick ? RARITY[w.rarity].name : locked ? `🔒 ${WEAPON_PRICES[w.id]} $` : `Level ${lvl}`;
+    const card = document.createElement('button');
+    card.className = `wc2 r-${w.rarity}${locked ? ' locked' : ''}${eq ? ' eq' : ''}`;
+    card.style.setProperty('--wc', hex(w.ui));
+    card.innerHTML = `<span class="wc2-cls">${CLASSES.find((c) => c.id === w.cls)!.icon}</span>${eq ? `<span class="wc2-eq">${eq}</span>` : ''}
+      <img src="${weaponIcon(w.id)}" alt=""><span class="wc2-name">${esc(w.name)}</span><span class="wc2-meta">${meta}</span>`;
+    card.onclick = () => {
+      sfx.unlock();
+      sfx.ui();
+      weaponId = w.id;
+      go('weaponPage');
+    };
+    grid.appendChild(card);
+  }
 }
 
 // ---------------------------------------------------------------- wardrobe
@@ -354,7 +407,6 @@ const WARD_CATS: { id: WardCat; name: string }[] = [
   { id: 'pants', name: 'Trousers' },
 ];
 let wardCat: WardCat = 'costume';
-const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const totalStars = () => Object.values(camp.stars).reduce((a, b) => a + b, 0);
 
 function setLook(patch: Partial<Look>) {
@@ -447,13 +499,31 @@ $('wardRandom').addEventListener('click', () => {
 
 // drag to turn the character in the wardrobe
 let dragX: number | null = null;
-canvas.addEventListener('pointerdown', (e) => { if (!game && screen === 'skins') dragX = e.clientX; });
+let dragT = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  if (game || (screen !== 'skins' && screen !== 'home')) return;
+  dragX = toLocal(e.clientX, e.clientY)[0];
+  dragT = performance.now();
+  menu.dragging = true;
+  menu.spinVel = 0;
+});
 window.addEventListener('pointermove', (e) => {
   if (dragX === null) return;
-  menu.heroSpin += (e.clientX - dragX) * 0.01;
-  dragX = e.clientX;
+  const x = toLocal(e.clientX, e.clientY)[0];
+  const now = performance.now();
+  const d = (x - dragX) * 0.012;
+  menu.heroSpin += d;
+  menu.spinVel = menu.spinVel * 0.5 + (d / Math.max(0.008, (now - dragT) / 1000)) * 0.5;
+  dragX = x;
+  dragT = now;
 });
-window.addEventListener('pointerup', () => (dragX = null));
+const endDrag = () => {
+  if (dragX !== null && performance.now() - dragT > 80) menu.spinVel = 0;
+  dragX = null;
+  menu.dragging = false;
+};
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
 
 // ---------------------------------------------------------------- pass, quests, profile, emotes
 
@@ -552,9 +622,18 @@ function renderDailyExtras() {
     const b = document.createElement('button');
     const owned = prog.emotes.includes(e.id);
     b.className = 'emote' + (owned ? '' : ' locked');
-    b.textContent = owned ? e.name : `🔒 ${e.name}`;
+    b.innerHTML = `<i>${owned ? e.icon : '🔒'}</i><span>${esc(e.name)}</span>`;
     b.title = owned ? 'Play emote' : 'Unlock it in the pass';
-    if (owned) b.onclick = () => { sfx.select(); menu.playEmote(e.id); bar.classList.remove('show'); };
+    if (owned) b.onclick = () => {
+      sfx.select();
+      menu.playEmote(e.id);
+      bar.classList.remove('show');
+      const bub = $('emoteBubble');
+      bub.innerHTML = `<i>${e.icon}</i><b>${esc(e.name)}!</b>`;
+      bub.classList.remove('pop');
+      void bub.offsetWidth;
+      bub.classList.add('pop');
+    };
     bar.appendChild(b);
   }
 }
@@ -614,7 +693,7 @@ function renderSkinRow(w: string) {
       sfx.select();
       persist();
       menu.refreshViewer();
-      menu.setHeroWeapon(armoryCtx === 'campaign' ? camp.equipped : save.quick.weapon, true);
+      menu.setHeroWeapon(heroWeapon(), true);
       renderSkinRow(w);
     };
     row.appendChild(b);
@@ -662,64 +741,6 @@ $('settingsClose').addEventListener('click', () => { sfx.ui(); $('settings').cla
 
 // ---------------------------------------------------------------- armory 3D wall & weapon showroom
 
-let labelEls: Record<string, HTMLElement> = {};
-
-function renderArmoryLabels(rebuild = false) {
-  const box = $('rackLabels');
-  if (rebuild) {
-    box.innerHTML = '';
-    labelEls = {};
-    for (const w of WEAPONS) {
-      const el = document.createElement('div');
-      el.className = 'plate';
-      const lvl = camp.weapons[w.id];
-      const sub = armoryCtx === 'quick'
-        ? (save.quick.weapon === w.id ? '✔ selected' : 'unlocked')
-        : lvl > 0 ? `Lv ${lvl}${camp.equipped === w.id ? ' · equipped' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`;
-      el.innerHTML = `${esc(w.name)}<small>${sub}</small>`;
-      menu.setRackState(w.id, armoryCtx === 'quick'
-        ? (save.quick.weapon === w.id ? 'equipped' : 'open')
-        : lvl > 0 ? (camp.equipped === w.id ? 'equipped' : 'open') : 'locked');
-      box.appendChild(el);
-      labelEls[w.id] = el;
-    }
-  }
-  // the label box sits below the top bar, so convert screen to box coordinates
-  const at = box.getBoundingClientRect();
-  for (const l of menu.rackLabels(window.innerWidth, window.innerHeight)) {
-    const el = labelEls[l.id];
-    if (!el) continue;
-    el.style.left = `${l.x - at.left}px`;
-    el.style.top = `${l.y - at.top}px`;
-    el.classList.toggle('hot', menu.hovered === l.id);
-  }
-}
-
-const ndc = new THREE.Vector2();
-function toNdc(e: MouseEvent) {
-  return ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-}
-canvas.addEventListener('click', (e) => {
-  if (game || screen !== 'armory') return;
-  const id = menu.pick(toNdc(e));
-  if (id) {
-    sfx.unlock();
-    sfx.ui();
-    weaponId = id;
-    go('weaponPage');
-  }
-});
-canvas.addEventListener('mousemove', (e) => {
-  if (game || screen !== 'armory') return;
-  menu.hovered = menu.pick(toNdc(e));
-  canvas.style.cursor = menu.hovered ? 'pointer' : 'default';
-});
-
-const WEAPON_CLASS: Record<string, string> = {
-  pistol: 'Sidearm', smg: 'Submachine gun', rifle: 'Assault rifle', shotgun: 'Close range', sniper: 'Precision',
-  rocket: 'Explosive', minigun: 'Heavy', crossbow: 'Piercing', water: 'Fun',
-};
-
 function stepWeapon(dir: number) {
   const i = WEAPONS.findIndex((w) => w.id === weaponId);
   weaponId = WEAPONS[(i + dir + WEAPONS.length) % WEAPONS.length].id;
@@ -741,8 +762,9 @@ function renderWeaponPage() {
   const quick = armoryCtx === 'quick';
   const lvl = quick ? 1 : camp.weapons[w.id];
   $('wpName').textContent = w.name;
-  $('wpClass').textContent = WEAPON_CLASS[w.id] ?? 'Weapon';
-  document.querySelector<HTMLElement>('.wcard')!.style.setProperty('--wc', `#${(WEAPON_COLORS[w.id] ?? 0x2f6fe4).toString(16).padStart(6, '0')}`);
+  const cls = CLASSES.find((c) => c.id === w.cls)!;
+  $('wpClass').innerHTML = `<span class="rar r-${w.rarity}">${RARITY[w.rarity].name}</span> ${cls.icon} ${cls.name} · ${cls.slot}`;
+  document.querySelector<HTMLElement>('.wcard')!.style.setProperty('--wc', hex(w.ui));
   const shown = quick ? 0 : lvl;
   $('wpLevels').innerHTML = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < shown ? 'on' : ''}"></i>`).join('');
   $('wpLvlText').textContent = quick ? 'Quick play · unlocked' : lvl > 0 ? `Level ${lvl}` : `🔒 ${WEAPON_PRICES[w.id]} $`;
@@ -751,10 +773,11 @@ function renderWeaponPage() {
   const up = levelStats(w, Math.max(1, lvl));
   const bars: [string, number, number, string][] = [
     ['Damage', (base.damage * w.pellets) / 100, (up.damage * w.pellets) / 100, `${Math.round(up.damage * w.pellets)}`],
-    ['Fire rate', w.fireRate / 12, w.fireRate / 12, `${w.fireRate}/s`],
-    ['Magazine', base.mag / 45, up.mag / 45, `${up.mag}`],
+    ['DPS', dps(w) / 140, (dps(w) * up.damage) / base.damage / 140, `${Math.round((dps(w) * up.damage) / base.damage)}`],
+    ['Fire rate', (w.fireRate * (w.burst ?? 1)) / 15, (w.fireRate * (w.burst ?? 1)) / 15, w.burst ? `${w.fireRate}×${w.burst}/s` : `${w.fireRate}/s`],
+    ['Magazine', base.mag / 60, up.mag / 60, `${up.mag}`],
     ['Reload', 1 - base.reload / 3, 1 - up.reload / 3, `${up.reload.toFixed(1)} s`],
-    ['Range', w.range / 55, w.range / 55, `${w.range} m`],
+    ['Range', w.range / 60, w.range / 60, `${w.range} m`],
     ['Mobility', (w.moveMul - 0.8) / 0.3, (w.moveMul - 0.8) / 0.3, `${Math.round(w.moveMul * 100)} %`],
   ];
   $('wpStats').innerHTML = bars.map(([n, b, u, v]) => {
@@ -764,16 +787,19 @@ function renderWeaponPage() {
 
   const box = $('wpCampaign');
   if (quick) {
-    const sel = save.quick.weapon === w.id;
+    const slot = slotOf(w);
+    const sel = (slot === 'primary' ? save.quick.weapon : save.quick.secondary) === w.id;
     box.innerHTML = `<b>Quick play</b><small>All weapons unlocked, no levels.</small>`;
     const b = document.createElement('button');
     b.className = 'btn ok';
     b.style.marginTop = '10px';
     b.style.width = '100%';
-    b.textContent = sel ? '✔ Selected' : 'Use in matches';
+    b.textContent = sel ? `✔ Your ${slot}` : `Equip as ${slot}`;
     b.disabled = sel;
     b.onclick = () => {
-      save.quick.weapon = w.id;
+      if (slot === 'primary') save.quick.weapon = w.id;
+      else save.quick.secondary = w.id;
+      menu.setHeroWeapon(heroWeapon());
       sfx.ui();
       persist();
       renderWeaponPage();
@@ -822,17 +848,19 @@ function renderWeaponPage() {
   box.appendChild(row);
   if (lvl > 0) {
     const equip = document.createElement('button');
-    const isEq = camp.equipped === w.id;
+    const slot = slotOf(w);
+    const isEq = (slot === 'primary' ? camp.equipped : camp.secondary) === w.id;
     equip.className = 'btn ok';
     equip.style.marginTop = '10px';
     equip.style.width = '100%';
-    equip.textContent = isEq ? '✔ Equipped' : 'Equip';
+    equip.textContent = isEq ? `✔ Your ${slot}` : `Equip as ${slot}`;
     equip.disabled = isEq;
     equip.onclick = () => {
-      camp.equipped = w.id;
+      if (slot === 'primary') camp.equipped = w.id;
+      else camp.secondary = w.id;
       sfx.ui();
       persist();
-      menu.setHeroWeapon(w.id);
+      menu.setHeroWeapon(heroWeapon());
       renderWeaponPage();
     };
     box.appendChild(equip);
@@ -925,12 +953,12 @@ function onEnd(r: MatchResult) {
   } else {
     $('endPass').innerHTML = '';
   }
-  // winners for the podium: best of the winning team (you alone in missions)
+  // winners for the podium: best of the winning team (you alone in missions); the MVP gets a sign
   if (game) {
     const team = r.winner === 1 ? 1 : 0;
-    const pool = mission ? [game.player] : game.actors.filter((a) => a.team === team && a.name !== 'Dummy' && a.name !== 'Zielscheibe');
-    const top = [...pool].sort((a, b) => b.kills - a.kills || (a.isPlayer ? -1 : 1)).slice(0, 3);
-    const podium = top.map((a) => ({ look: a.look, team: a.team, weapon: a.weapon.def.id }));
+    const mvp = r.board[0];
+    const pool = mission ? r.board.filter((b) => b.isPlayer) : r.board.filter((b) => b.team === team);
+    const podium = pool.slice(0, 3).map((b) => ({ look: b.look, team: b.team, weapon: b.weapon, mvp: !mission && b === mvp }));
     setTimeout(() => {
       game?.dispose();
       game = null;
@@ -942,6 +970,12 @@ function onEnd(r: MatchResult) {
   $('endTitle').textContent = r.winner === 0 ? 'VICTORY!' : r.winner === 1 ? 'DEFEAT' : 'DRAW';
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
+  if (r.placement !== undefined) {
+    $('endTitle').textContent = r.placement === 1 ? 'SHOWDOWN WON!' : `#${r.placement} OF 5`;
+    $('endTitle').className = r.placement <= 2 ? 'win' : 'lose';
+    $('endScore').innerHTML = `<span class="blue">Your duo finished #${r.placement}</span>`;
+  }
+  renderBoard(r, !!mission);
   $('endKillsLabel').textContent = 'Kills';
   $('endDeathsLabel').textContent = 'Deaths';
   $('endKills').textContent = String(r.kills);
@@ -967,6 +1001,26 @@ function onEnd(r: MatchResult) {
   }
   $('end').classList.remove('hidden');
   sfx.music.play('menu');
+}
+
+/** MVP card and a compact scoreboard: kills, deaths, damage for everyone. */
+function renderBoard(r: MatchResult, mission: boolean) {
+  const mvpEl = $('endMvp'), board = $('endBoard');
+  mvpEl.classList.toggle('hidden', mission || !r.board.length);
+  board.classList.toggle('hidden', mission || !r.board.length);
+  if (mission || !r.board.length) return;
+  const m = r.board[0];
+  mvpEl.innerHTML = `<span class="mvp-tag">★ MVP</span><img src="${weaponIcon(m.weapon)}" alt=""><b class="t${m.team}">${esc(m.isPlayer ? 'You' : m.name)}</b>` +
+    `<span class="mvp-stats"><em>${m.kills}</em> kills · <em>${m.damage}</em> damage</span>`;
+  const rows = r.board.slice(0, 6);
+  if (!rows.some((b) => b.isPlayer)) {
+    const me = r.board.find((b) => b.isPlayer);
+    if (me) rows[rows.length - 1] = me;
+  }
+  board.innerHTML = `<div class="br head"><span>#</span><span>Player</span><span>K</span><span>D</span><span>DMG</span></div>` +
+    rows.map((b) => `<div class="br${b.isPlayer ? ' me' : ''}"><span>${r.board.indexOf(b) + 1}</span>` +
+      `<span class="t${b.team}"><img src="${weaponIcon(b.weapon)}" alt="">${esc(b.isPlayer ? 'You' : b.name)}${b === m ? ' ★' : ''}</span>` +
+      `<span>${b.kills}</span><span>${b.deaths}</span><span>${b.damage}</span></div>`).join('');
 }
 
 function countUp(el: HTMLElement, to: number) {
@@ -1021,7 +1075,10 @@ function tick(t: number) {
     menu.update(dt);
     postfx.focus = menu.focusDistance;
     postfx.render(menu.scene, menu.camera, dt);
-    if (screen === 'armory') renderArmoryLabels();
+    const head = menu.heroHeadScreen(viewport.w, viewport.h);
+    const bub = $('emoteBubble');
+    bub.classList.toggle('on', head.on && screen === 'home');
+    if (head.on) bub.style.transform = `translate(${head.x}px, ${Math.max(84, head.y)}px)`;
   }
   requestAnimationFrame(tick);
 }
