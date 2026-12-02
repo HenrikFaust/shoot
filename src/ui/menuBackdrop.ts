@@ -253,7 +253,7 @@ function dune(): Backdrop {
     d.position.set(x, -1, -36);
     k.g.add(d);
   }
-  const sun = k.box(0xfff0b0, 5, 5, 0.2, 16, 15, -40, k.g, true);
+  const sun = k.box(0xffe08a, 5, 5, 0.2, 16, 15, -40, k.g, true);
   k.anims.push((_, t) => (sun.rotation.z = t * 0.1));
   // a tumbleweed rolling past
   const weed = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 0), k.mat(0xb08a4a));
@@ -264,7 +264,7 @@ function dune(): Backdrop {
     weed.rotation.z = -t * 5;
   });
   k.particles('dust', 140, [0xf5deb0, 0xe9c891, 0xfff1d0], 0.12, WIDE);
-  return k.build('sandsturm', 0xffdcae, ['#e6b96a', '#d8a956'], [34, 95]);
+  return k.build('sandsturm', 0x8fcdf2, ['#d6a356', '#c79446'], [34, 95]);
 }
 
 function cargo(): Backdrop {
@@ -336,7 +336,7 @@ function cargo(): Backdrop {
       wr.rotation.z = -Math.sin(t * 8 + i) * 0.5;
     });
   }
-  return k.build('hafen', 0xbfe3ff, ['#a9b2bd', '#9aa4b0'], [36, 100]);
+  return k.build('hafen', 0x8cc8f0, ['#a9b2bd', '#9aa4b0'], [36, 100]);
 }
 
 function palermo(): Backdrop {
@@ -361,7 +361,7 @@ function palermo(): Backdrop {
   }
   for (const [x, z] of [[-3, -14], [11, -5]] as const) k.model('tree:default', 5, x, z, x);
   k.particles('leaves', 50, [0xe0a040, 0x8ac04a, 0xd06a30], 0.35, WIDE);
-  return k.build('altstadt', 0xbfe0ff, ['#c4a684', '#b39470'], [34, 95]);
+  return k.build('altstadt', 0x92c4ec, ['#c4a684', '#b39470'], [34, 95]);
 }
 
 function frost(): Backdrop {
@@ -387,7 +387,7 @@ function frost(): Backdrop {
   k.cyl(0xffffff, 0.55, 1, 8, 1.9, -6);
   k.box(0xff8a1f, 0.12, 0.12, 0.6, 8, 2, -5.5);
   k.particles('snow', 320, [0xffffff, 0xeaf4ff], 0.12, WIDE);
-  return k.build('frost', 0xd3e9ff, ['#e2ecf8', '#cfddf0'], [28, 85]);
+  return k.build('frost', 0xa9cbeb, ['#d6e3f3', '#c2d3ea'], [28, 85]);
 }
 
 function temple(): Backdrop {
@@ -422,7 +422,7 @@ function temple(): Backdrop {
   for (const [x, h] of [[-6, 3], [5.5, 2]] as const) k.box(0xb8c2a0, 0.9, h, 0.9, x, h / 2, -12);
   k.particles('fireflies', 40, [0xd8ff6a, 0xfff07a], 0.12, { x: [-18, 18], y: [0.5, 6], z: [-18, 0] });
   k.particles('leaves', 30, [0x3fae49, 0x6cc24a], 0.35, WIDE);
-  return k.build('tempel', 0xbfe8cc, ['#6faa4a', '#609a3e'], [32, 90]);
+  return k.build('tempel', 0x96d2ae, ['#6faa4a', '#609a3e'], [32, 90]);
 }
 
 function orbit(): Backdrop {
@@ -506,7 +506,7 @@ function scrapyard(): Backdrop {
   });
   k.particles('embers', 40, [0xffa040, 0xffd060], 0.12, { x: [-16, -12], y: [1, 7], z: [-15, -12] });
   k.particles('dust', 80, [0xc8a880, 0xb89870], 0.1, WIDE);
-  return k.build('schrott', 0xf2dcbc, ['#a08660', '#917650'], [32, 90]);
+  return k.build('schrott', 0xd6b086, ['#a08660', '#917650'], [32, 90]);
 }
 
 function arena(): Backdrop {
@@ -553,7 +553,7 @@ function arena(): Backdrop {
   k.box(0xffffff, 0.25, 2.4, 0.25, -14, 1.2, -5);
   k.box(0xffffff, 0.25, 0.25, 4.25, -14, 2.4, -7);
   k.particles('confetti', 140, [0xff5a4e, 0x3d8bff, 0xffd23f, 0x3fcf6e, 0xffffff, 0xa66cff], 0.4, { x: [-22, 22], y: [0, 16], z: [-22, 0] });
-  return k.build('arena', 0xbfe3ff, ['#6cc24a', '#62b84a'], [38, 105]);
+  return k.build('arena', 0x8cc8f0, ['#6cc24a', '#62b84a'], [38, 105]);
 }
 
 const BUILDERS: Record<string, () => Backdrop> = {

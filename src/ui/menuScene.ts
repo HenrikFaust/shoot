@@ -178,7 +178,8 @@ export class MenuScene {
     const s = this.scene;
     s.background = this.bgColor;
     s.fog = new THREE.Fog(0x9fd8ff, 26, 70);
-    s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.7));
+    // a bit softer than in game: the map scenery behind the crew is often light sand or snow
+    s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.3));
 
     this.hero = new CharacterModel(0x3b82f6, weaponById('rifle'), DEFAULT_LOOK);
     this.buildLobby();
@@ -276,7 +277,7 @@ export class MenuScene {
 
     // the scenery behind the crew comes from setBackdrop()
 
-    const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    const sun = new THREE.DirectionalLight(0xfff3dc, 1.9);
     sun.position.set(6, 14, 9);
     sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
