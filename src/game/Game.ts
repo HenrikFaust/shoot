@@ -292,6 +292,7 @@ export class Game {
     this.updatePickups();
     this.map.updateBushes(this.time, dt, this.actors, this.player);
     this.map.updateCrates(this.time, dt);
+    this.map.updateScenery(this.time, dt);
     this.updateGrenades(dt);
     for (let i = this.later.length - 1; i >= 0; i--) {
       if (now < this.later[i].at) continue;

@@ -291,8 +291,9 @@ export class CharacterModel {
     this.flinchT = 0.2;
   }
 
+  /** Soft warm tint that fades out, instead of a hard white blink. */
   hitFlash(): void {
-    this.flashT = 0.1;
+    this.flashT = FLASH_TIME;
   }
 
   update(dt: number, speed01: number): void {
@@ -332,11 +333,13 @@ export class CharacterModel {
       this.body.scale.set(1, 1, 1);
     }
 
-    this.flashT -= dt;
-    const on = this.flashT > 0;
-    if (on !== this.flashing) {
-      this.flashing = on;
-      for (const m of this.mats) m.emissive.setHex(on ? 0xffffff : 0x000000);
+    if (this.flashT > 0 || this.flashing) {
+      this.flashT = Math.max(0, this.flashT - dt);
+      const k = this.flashT / FLASH_TIME;
+      // quick rise, smooth ease-out
+      const a = k * k * 0.55;
+      this.flashing = this.flashT > 0;
+      for (const m of this.mats) m.emissive.setRGB(a, a * 0.42, a * 0.3);
     }
   }
 
@@ -344,6 +347,8 @@ export class CharacterModel {
     for (const m of this.mats) m.dispose();
   }
 }
+
+const FLASH_TIME = 0.22;
 
 export class HpBar {
   readonly root = new THREE.Group();

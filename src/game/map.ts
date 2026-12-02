@@ -514,6 +514,274 @@ export class GameMap {
         const foam = new THREE.Mesh(new THREE.BoxGeometry(W + 1.2, 0.2, H + 1.2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
         foam.position.set(cx, -2.55, cz);
         scene.add(foam);
+        this.foam = foam;
+      }
+    }
+    this.buildSurroundings(scene, out);
+  }
+
+  /** moving bits outside the arena (boats, icebergs, asteroids, snow, waves) */
+  private scenery: { o: THREE.Object3D; kind: 'bob' | 'boat' | 'spin' | 'snow'; a: number; r?: number; c?: THREE.Vector3; y0: number }[] = [];
+  private ripples: THREE.Texture | null = null;
+  private foam: THREE.Mesh | null = null;
+
+  /** Coastline, islets, boats, icebergs, mesas, asteroids: the world around the island. */
+  private buildSurroundings(scene: THREE.Scene, out: string): void {
+    const th = this.def.theme;
+    const W = this.worldW, H = this.worldH, cx = W / 2, cz = H / 2;
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    // points around the island at a given distance band, on all four sides
+    const around = (dMin: number, dMax: number, n: number) => {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < n; i++) {
+        const side = i % 4, d = RIM + rnd(dMin, dMax), t = rnd(-0.15, 1.15);
+        const x = side === 0 ? -d : side === 1 ? W + d : t * W;
+        const z = side === 2 ? -d : side === 3 ? H + d : t * H;
+        pts.push(new THREE.Vector3(x, 0, z));
+      }
+      return pts;
+    };
+
+    // jagged rocky coast: stepped chunks hugging the slab, always below the arena floor
+    if (out !== 'stadium') {
+      const base = new THREE.Color(th.cliff ?? 0x8b6a45);
+      const mats = [0.85, 0.7, 1.0, 0.6].map((k) => toon({ color: base.clone().multiplyScalar(k) }));
+      const geo = new THREE.BoxGeometry(1, 1, 1);
+      const edge = (n: number, at: (t: number) => [number, number]) => {
+        for (let i = 0; i < n; i++) {
+          const [x, z] = at(Math.random());
+          const m = new THREE.Mesh(geo, mats[i % mats.length]);
+          const sx = rnd(1.6, 4.2), sy = rnd(1.5, 4.5), sz = rnd(1.6, 4.2);
+          m.scale.set(sx, sy, sz);
+          m.position.set(x, rnd(-3.6, -1.1) - sy / 2 + 0.6, z);
+          m.rotation.y = rnd(-0.4, 0.4);
+          m.receiveShadow = true;
+          scene.add(m);
+        }
+      };
+      const R = RIM + 0.4;
+      edge(26, (t) => [-RIM + t * (W + 2 * RIM), -R]);
+      edge(26, (t) => [-RIM + t * (W + 2 * RIM), H + R]);
+      edge(22, (t) => [-R, -RIM + t * (H + 2 * RIM)]);
+      edge(22, (t) => [W + R, -RIM + t * (H + 2 * RIM)]);
+    }
+
+    if (out === 'water' || out === 'ice') {
+      // lighter lagoon around the island
+      const lagoon = new THREE.Mesh(
+        new THREE.PlaneGeometry(W + RIM * 2 + 16, H + RIM * 2 + 16),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(th.water ?? 0x3fa7e6).lerp(new THREE.Color(0xffffff), 0.35), transparent: true, opacity: 0.45, depthWrite: false }),
+      );
+      lagoon.rotation.x = -Math.PI / 2;
+      lagoon.position.set(cx, -2.57, cz);
+      scene.add(lagoon);
+      // drifting wave lines on the water
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      for (let i = 0; i < 9; i++) {
+        const x = Math.random() * 128, y = Math.random() * 128, w = 10 + Math.random() * 18;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.quadraticCurveTo(x + w / 2, y - 5, x + w, y);
+        g.stroke();
+      }
+      this.ripples = new THREE.CanvasTexture(c);
+      this.ripples.wrapS = this.ripples.wrapT = THREE.RepeatWrapping;
+      this.ripples.repeat.set(36, 36);
+      const waves = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshBasicMaterial({ map: this.ripples, transparent: true, opacity: out === 'ice' ? 0.25 : 0.4, depthWrite: false }));
+      waves.rotation.x = -Math.PI / 2;
+      waves.position.set(cx, -2.5, cz);
+      scene.add(waves);
+    }
+
+    if (out === 'water') {
+      // little islands with a palm or a tree
+      const sand = toon({ color: 0xf2d79a });
+      const treeKey = th.tree === 'palm' || th.tree === 'jungle' ? 'tree:palm' : 'tree:oak';
+      for (const p of around(8, 22, 7)) {
+        const r = rnd(2, 4.5);
+        const isl = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 1.2, 1.2, 9), sand);
+        isl.position.set(p.x, -2.6, p.z);
+        isl.rotation.y = rnd(0, 3);
+        scene.add(isl);
+        const t = modelSized(treeKey, rnd(3, 5));
+        if (t) {
+          t.position.set(p.x + rnd(-1, 1), -2, p.z + rnd(-1, 1));
+          scene.add(t);
+        }
+      }
+      // rocks poking out of the sea
+      const rock = toon({ color: 0x8a95a5 });
+      for (const p of around(3, 18, 10)) {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rnd(0.6, 1.6), 0), rock);
+        m.position.set(p.x, -2.5, p.z);
+        m.rotation.set(rnd(0, 3), rnd(0, 3), 0);
+        scene.add(m);
+      }
+      // boats circling slowly
+      for (let i = 0; i < 3; i++) {
+        const boat = new THREE.Group();
+        const hullColor = [0xffffff, 0xff5a4e, 0xffd23f][i];
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 3.2), toon({ color: hullColor }));
+        const bow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.2, 4), toon({ color: hullColor }));
+        bow.rotation.set(Math.PI / 2, Math.PI / 4, 0);
+        bow.scale.set(1, 1, 0.55);
+        bow.position.set(0, 0, 2.1);
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1, 0.7, 1.2), toon({ color: 0x2f6fe4 }));
+        cabin.position.set(0, 0.6, -0.4);
+        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.5), toon({ color: 0xff8a1f }));
+        flag.position.set(0, 1.4, -0.9);
+        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.08), toon({ color: 0x5a3a22 }));
+        mast.position.set(0, 1.1, -0.6);
+        boat.add(hull, bow, cabin, mast, flag);
+        scene.add(boat);
+        const rr = Math.max(W, H) / 2 + RIM + rnd(9, 16);
+        this.scenery.push({ o: boat, kind: 'boat', a: rnd(0, Math.PI * 2), r: rr, c: new THREE.Vector3(cx, 0, cz), y0: -2.45 });
+      }
+    } else if (out === 'ice') {
+      const ice = toon({ color: 0xf2f8ff }), iceBlue = toon({ color: 0xbfe2f7 });
+      for (const p of around(4, 22, 14)) {
+        const berg = new THREE.Group();
+        const h = rnd(1.5, 5);
+        const a = new THREE.Mesh(new THREE.CylinderGeometry(rnd(0.4, 1.2), rnd(1.8, 3), h, 5), ice);
+        a.position.y = h / 2;
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(rnd(1.8, 3.2), rnd(2, 3.4), 0.6, 6), iceBlue);
+        berg.add(a, b);
+        berg.position.set(p.x, -2.6, p.z);
+        berg.rotation.y = rnd(0, 3);
+        scene.add(berg);
+        this.scenery.push({ o: berg, kind: 'bob', a: rnd(0, 6), y0: -2.7 });
+      }
+      for (const p of around(1, 14, 16)) {
+        const floe = new THREE.Mesh(new THREE.CylinderGeometry(rnd(0.8, 2), rnd(0.8, 2), 0.2, 6), ice);
+        floe.position.set(p.x, -2.5, p.z);
+        floe.rotation.y = rnd(0, 3);
+        scene.add(floe);
+        this.scenery.push({ o: floe, kind: 'bob', a: rnd(0, 6), y0: -2.52 });
+      }
+    } else if (out === 'space') {
+      // asteroids tumbling around the station
+      const rockMats = [0x6d6f86, 0x8a7a6a, 0x5d6a86].map((c) => toon({ color: c }));
+      for (const p of around(3, 26, 18)) {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rnd(0.6, 2.4), 0), rockMats[(Math.random() * 3) | 0]);
+        m.position.set(p.x, rnd(-10, -1), p.z);
+        scene.add(m);
+        this.scenery.push({ o: m, kind: 'spin', a: rnd(0, 6), y0: m.position.y });
+      }
+      // ringed planet and a pink nebula glow
+      const planet = new THREE.Mesh(new THREE.SphereGeometry(14, 32, 20), toon({ color: 0xff9a5a, emissive: 0x5a1f10 }));
+      planet.position.set(cx - 60, -30, cz - 70);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(22, 1.6, 4, 64), toon({ color: 0xffd9a8 }));
+      ring.position.copy(planet.position);
+      ring.rotation.set(Math.PI / 2.4, 0.3, 0);
+      scene.add(planet, ring);
+      const glow = document.createElement('canvas');
+      glow.width = glow.height = 128;
+      const gg = glow.getContext('2d')!;
+      const grd = gg.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grd.addColorStop(0, 'rgba(255,255,255,0.8)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      gg.fillStyle = grd;
+      gg.fillRect(0, 0, 128, 128);
+      const glowTex = new THREE.CanvasTexture(glow);
+      for (const [x, z, col, sz] of [[cx + 70, cz - 90, 0xc04dff, 120], [cx - 90, cz + 40, 0x3dd6ff, 100], [cx + 30, cz + 120, 0xff4d9a, 110]] as const) {
+        const neb = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshBasicMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.35, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+        neb.position.set(x, -60, z);
+        neb.rotation.x = -Math.PI / 2;
+        scene.add(neb);
+      }
+    } else if (out === 'canyon') {
+      // mesas: layered rock towers, short on the camera side
+      const layers = [0x9a6a42, 0xb5814f, 0x7a5032].map((c) => toon({ color: c }));
+      for (const p of around(4, 24, 16)) {
+        const south = p.z > H + RIM;
+        const mesa = new THREE.Group();
+        const h = south ? rnd(1, 2.4) : rnd(3, 9);
+        const r = rnd(2, 5);
+        let y = 0;
+        for (let k = 0; y < h; k++) {
+          const lh = Math.min(h - y, rnd(0.8, 1.8));
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(r * (1 - k * 0.06), r * (1.05 - k * 0.06), lh, 7), layers[k % 3]);
+          m.position.y = y + lh / 2;
+          mesa.add(m);
+          y += lh;
+        }
+        mesa.position.set(p.x, -2.6, p.z);
+        mesa.rotation.y = rnd(0, 3);
+        scene.add(mesa);
+      }
+      const cactus = toon({ color: 0x5f8a2a });
+      for (const p of around(1, 14, 12)) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, rnd(1.2, 2.4), 0.5), cactus);
+        c.position.set(p.x, -2.6 + 0.8, p.z);
+        scene.add(c);
+      }
+    } else if (out === 'stadium') {
+      // floodlight towers at the corners
+      const pole = toon({ color: 0x8d97ab });
+      const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff6d8).multiplyScalar(2.2) });
+      for (const [x, z] of [[-RIM - 4, -RIM - 4], [W + RIM + 4, -RIM - 4]]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 16, 0.6), pole);
+        p.position.set(x, 8, z);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, 0.5), pole);
+        head.position.set(x, 16, z + 0.3);
+        head.lookAt(cx, 0, cz);
+        scene.add(p, head);
+        for (let i = 0; i < 6; i++) {
+          const l = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.1), lampMat);
+          l.position.set(((i % 3) - 1) * 1.2, ((i / 3) | 0) * 1 - 0.5, 0.3);
+          head.add(l);
+        }
+      }
+    }
+
+    // gentle snowfall on the frost map
+    if (out === 'ice') {
+      const n = 500, pos = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = rnd(-RIM, W + RIM);
+        pos[i * 3 + 1] = rnd(0, 16);
+        pos[i * 3 + 2] = rnd(-RIM, H + RIM);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const snow = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true, opacity: 0.85 }));
+      scene.add(snow);
+      this.scenery.push({ o: snow, kind: 'snow', a: 0, y0: 0 });
+    }
+  }
+
+  /** Waves drift, boats circle, icebergs bob, asteroids tumble, snow falls. */
+  updateScenery(t: number, dt: number): void {
+    if (this.ripples) this.ripples.offset.set(t * 0.012, t * 0.006);
+    if (this.foam) (this.foam.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(t * 1.6) * 0.15;
+    for (const s of this.scenery) {
+      if (s.kind === 'bob') {
+        s.o.position.y = s.y0 + Math.sin(t * 0.9 + s.a) * 0.12;
+        s.o.rotation.z = Math.sin(t * 0.7 + s.a) * 0.03;
+      } else if (s.kind === 'boat') {
+        s.a += dt * 0.035;
+        const x = s.c!.x + Math.cos(s.a) * s.r!, z = s.c!.z + Math.sin(s.a) * s.r!;
+        s.o.position.set(x, s.y0 + Math.sin(t * 2 + s.a * 10) * 0.08, z);
+        s.o.rotation.y = -s.a;
+        s.o.rotation.z = Math.sin(t * 1.7 + s.a) * 0.06;
+      } else if (s.kind === 'spin') {
+        s.o.rotation.x += dt * 0.2;
+        s.o.rotation.y += dt * 0.13;
+        s.o.position.y = s.y0 + Math.sin(t * 0.5 + s.a) * 0.4;
+      } else if (s.kind === 'snow') {
+        const pos = ((s.o as THREE.Points).geometry.getAttribute('position')) as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          let y = pos.getY(i) - dt * 1.4;
+          if (y < 0) y += 16;
+          pos.setY(i, y);
+          pos.setX(i, pos.getX(i) + Math.sin(t + i) * dt * 0.3);
+        }
+        pos.needsUpdate = true;
       }
     }
   }
@@ -579,6 +847,16 @@ export class GameMap {
   }
 }
 
+const rockMats = new Map<number, THREE.MeshToonMaterial>();
+function rockMat(cliff: number): THREE.MeshToonMaterial {
+  let m = rockMats.get(cliff);
+  if (!m) {
+    m = toon({ color: new THREE.Color(cliff).lerp(new THREE.Color(0x8a8f9c), 0.4) });
+    rockMats.set(cliff, m);
+  }
+  return m;
+}
+
 /** Decoration outside the arena walls: gives depth without blocking play. */
 function scatter(m: GameMap, scene: THREE.Scene, keys: string[], count: number, minH: number, maxH: number, band: [number, number], noSouth = false) {
   for (let n = 0; n < count; n++) {
@@ -591,8 +869,18 @@ function scatter(m: GameMap, scene: THREE.Scene, keys: string[], count: number, 
     const z = side === 2 ? -d : side === 3 ? m.worldH + d : t * m.worldH;
     // the camera looks from the south: keep that rim low so nothing hides the players
     const h = minH + Math.random() * (maxH - minH);
-    const o = modelSized(keys[n % keys.length], side === 3 ? Math.min(h, 1.3) : h);
+    const key = keys[n % keys.length];
+    // rocks are wide: on the camera side keep them pebble-sized
+    const o = modelSized(key, side === 3 ? Math.min(h, key.startsWith('rock') ? 0.55 : 1.3) : h);
     if (!o) return;
+    // the rock models' texture has a turquoise patch that reads as a hole: paint them in the map's rock colour
+    if (key.startsWith('rock')) {
+      const mat = rockMat(m.def.theme.cliff ?? 0x8b8f9a);
+      o.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (mesh.isMesh && (mesh.material as THREE.Material).type === 'MeshToonMaterial') mesh.material = mat;
+      });
+    }
     o.position.set(x, 0, z);
     o.rotation.y = Math.random() * Math.PI * 2;
     scene.add(o);

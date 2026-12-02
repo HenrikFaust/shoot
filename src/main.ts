@@ -88,6 +88,22 @@ function resize() {
   game?.resize(window.innerWidth, window.innerHeight);
 }
 window.addEventListener('resize', resize);
+
+// phones held sideways get a Brawl-Stars-like layout; upright phones get a nudge to rotate
+const phoneQuery = window.matchMedia('(max-height: 520px) and (orientation: landscape)');
+const uprightQuery = window.matchMedia('(max-width: 560px) and (orientation: portrait)');
+let rotateDismissed = false;
+function applyFormFactor() {
+  document.body.classList.toggle('phone', phoneQuery.matches);
+  $('rotateHint').classList.toggle('hidden', !(input.isTouch && uprightQuery.matches) || rotateDismissed);
+}
+phoneQuery.addEventListener('change', applyFormFactor);
+uprightQuery.addEventListener('change', applyFormFactor);
+$('rotateDismiss').addEventListener('click', () => {
+  rotateDismissed = true;
+  applyFormFactor();
+});
+applyFormFactor();
 applySettings();
 
 function persist() {
@@ -97,8 +113,14 @@ function persist() {
 
 // ---------------------------------------------------------------- navigation
 
+const SCREEN_TITLES: Record<Screen, string> = { home: '', campaign: 'Campaign', armory: 'Weapons', skins: 'Skins', pass: 'Pass', weaponPage: '' };
+
 function go(to: Screen) {
   screen = to;
+  $('shell').dataset.screen = to;
+  $('phoneTitle').textContent = SCREEN_TITLES[to];
+  $('pane-home').classList.remove('picking');
+  $('emoteBar').classList.remove('show');
   $('shell').classList.toggle('hidden', to === 'weaponPage');
   $('weaponPage').classList.toggle('hidden', to !== 'weaponPage');
   for (const p of PANES) $(`pane-${p}`).classList.toggle('hidden', p !== to);
@@ -485,6 +507,9 @@ $('passClaimAll').addEventListener('click', () => {
 function renderDaily() {
   renderQuests($('dailyList'));
   renderQuests($('passQuests'));
+  const qs = prog.quests.list;
+  $('questCount').textContent = `${qs.filter((q) => q.progress >= q.goal).length}/${qs.length}`;
+  $('questChip').classList.toggle('dot', qs.some((q) => q.progress >= q.goal && !q.claimed));
 }
 
 function renderQuests(list: HTMLElement) {
@@ -529,10 +554,25 @@ function renderDailyExtras() {
     b.className = 'emote' + (owned ? '' : ' locked');
     b.textContent = owned ? e.name : `🔒 ${e.name}`;
     b.title = owned ? 'Play emote' : 'Unlock it in the pass';
-    if (owned) b.onclick = () => { sfx.select(); menu.playEmote(e.id); };
+    if (owned) b.onclick = () => { sfx.select(); menu.playEmote(e.id); bar.classList.remove('show'); };
     bar.appendChild(b);
   }
 }
+
+$('playPick').addEventListener('click', () => {
+  if (!document.body.classList.contains('phone')) return;
+  sfx.ui();
+  $('pane-home').classList.add('picking');
+  animateIn('home');
+});
+$('pickDone').addEventListener('click', () => {
+  sfx.select();
+  $('pane-home').classList.remove('picking');
+});
+$('emoteToggle').addEventListener('click', () => {
+  sfx.ui();
+  $('emoteBar').classList.toggle('show');
+});
 
 function openProfile() {
   sfx.ui();
@@ -637,15 +677,20 @@ function renderArmoryLabels(rebuild = false) {
         ? (save.quick.weapon === w.id ? '✔ selected' : 'unlocked')
         : lvl > 0 ? `Lv ${lvl}${camp.equipped === w.id ? ' · equipped' : ''}` : `<span class="lock">🔒 ${WEAPON_PRICES[w.id]} $</span>`;
       el.innerHTML = `${esc(w.name)}<small>${sub}</small>`;
+      menu.setRackState(w.id, armoryCtx === 'quick'
+        ? (save.quick.weapon === w.id ? 'equipped' : 'open')
+        : lvl > 0 ? (camp.equipped === w.id ? 'equipped' : 'open') : 'locked');
       box.appendChild(el);
       labelEls[w.id] = el;
     }
   }
+  // the label box sits below the top bar, so convert screen to box coordinates
+  const at = box.getBoundingClientRect();
   for (const l of menu.rackLabels(window.innerWidth, window.innerHeight)) {
     const el = labelEls[l.id];
     if (!el) continue;
-    el.style.left = `${l.x}px`;
-    el.style.top = `${l.y}px`;
+    el.style.left = `${l.x - at.left}px`;
+    el.style.top = `${l.y - at.top}px`;
     el.classList.toggle('hot', menu.hovered === l.id);
   }
 }

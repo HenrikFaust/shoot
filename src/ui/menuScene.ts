@@ -42,6 +42,79 @@ function canvasTexture(draw: (g: CanvasRenderingContext2D) => void, size = 128, 
   return t;
 }
 
+
+/** Sunburst: light wedges on a grey base, tinted later by the material colour. */
+function raysTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c8c8c8';
+  g.fillRect(0, 0, 512, 512);
+  g.translate(256, 256);
+  g.fillStyle = '#ffffff';
+  const n = 18;
+  for (let i = 0; i < n; i++) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, 400, (i / n) * Math.PI * 2, ((i + 0.5) / n) * Math.PI * 2);
+    g.closePath();
+    g.fill();
+  }
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, 260);
+  glow.addColorStop(0, 'rgba(255,255,255,0.9)');
+  glow.addColorStop(0.35, 'rgba(255,255,255,0.25)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(-256, -256, 512, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Big outlined text on a transparent canvas (podium numbers, neon sign). */
+function textTexture(text: string, w: number, h: number, fill: string, stroke: string, font: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.font = font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = h * 0.12;
+  g.strokeStyle = stroke;
+  g.strokeText(text, w / 2, h / 2 + h * 0.04);
+  g.fillStyle = fill;
+  g.fillText(text, w / 2, h / 2 + h * 0.04);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Vertical gradient for the showroom background: light on top, deep at the bottom. */
+const gradCache = new Map<number, THREE.CanvasTexture>();
+function gradientBg(hex: number): THREE.CanvasTexture {
+  let t = gradCache.get(hex);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  const base = new THREE.Color(hex);
+  const top = base.clone().lerp(new THREE.Color(0xffffff), 0.35);
+  const bottom = base.clone().multiplyScalar(0.45);
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, `#${top.getHexString()}`);
+  grd.addColorStop(0.55, `#${base.getHexString()}`);
+  grd.addColorStop(1, `#${bottom.getHexString()}`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 4, 256);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  gradCache.set(hex, t);
+  return t;
+}
+
 /** 3D backdrop for the menus: lobby with your soldier, weapon wall, weapon viewer. */
 export class MenuScene {
   readonly scene = new THREE.Scene();
@@ -57,11 +130,19 @@ export class MenuScene {
   private viewerDecor = new THREE.Group();
   private decorMat = toon({ color: 0xffffff, transparent: true, opacity: 0.22 });
   private sky = new THREE.Color(0x9fd8ff);
+  private bgColor = new THREE.Color(0x9fd8ff);
   private camPos = new THREE.Vector3(-1, 2.3, 6.8);
   private crew: CharacterModel[] = [];
   private vfx!: Vfx;
   private podiumCrew: CharacterModel[] = [];
   private podiumBack!: THREE.Mesh;
+  private podiumFloor!: THREE.Mesh;
+  private podiumRays!: THREE.Mesh;
+  private bulbs: THREE.Mesh[] = [];
+  private viewerRays!: THREE.Mesh;
+  private viewerRing!: THREE.Mesh;
+  private rackPlates = new Map<string, { plate: THREE.MeshToonMaterial; strip: THREE.MeshBasicMaterial; color: number }>();
+  private sparks: THREE.Mesh[] = [];
   private nextGestureAt = 2;
   private clouds: THREE.Group[] = [];
   private plane = new THREE.Group();
@@ -73,7 +154,7 @@ export class MenuScene {
 
   constructor() {
     const s = this.scene;
-    s.background = new THREE.Color(0x9fd8ff);
+    s.background = this.bgColor;
     s.fog = new THREE.Fog(0x9fd8ff, 26, 70);
     s.add(new THREE.HemisphereLight(0xffffff, 0x88a070, 1.7));
 
@@ -233,37 +314,82 @@ export class MenuScene {
 
   private buildArmory(): void {
     const s = this.scene, X = ARMORY_X;
-    const peg = canvasTexture((g) => {
-      g.fillStyle = '#d9b48a';
+    // dark slat wall with a neon sign: weapons sit on coloured, backlit cards
+    const slats = canvasTexture((g) => {
+      g.fillStyle = '#2a3354';
       g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#b48d64';
-      for (let y = 8; y < 64; y += 16) for (let x = 8; x < 64; x += 16) g.fillRect(x - 2, y - 2, 4, 4);
-    }, 64, [12, 6]);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 0.4), toon({ map: peg }));
-    wall.position.set(X, 4, -0.3);
+      g.fillStyle = '#222a47';
+      g.fillRect(0, 28, 64, 8);
+      g.fillStyle = 'rgba(255,255,255,0.06)';
+      g.fillRect(0, 26, 64, 2);
+    }, 64, [10, 7]);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(17, 9.6, 0.4), toon({ map: slats }));
+    wall.position.set(X, 4.6, -0.4);
     wall.receiveShadow = true;
     s.add(wall);
-    // wooden frame + shelf
-    s.add(boxMesh(0x6b4423, 16.6, 0.4, 0.7, X, 8.1, -0.1));
-    s.add(boxMesh(0x6b4423, 16.6, 0.4, 0.7, X, 0.2, -0.1));
-    s.add(boxMesh(0x6b4423, 0.4, 8, 0.7, X - 8.2, 4, -0.1));
-    s.add(boxMesh(0x6b4423, 0.4, 8, 0.7, X + 8.2, 4, -0.1));
-    s.add(boxMesh(0x4a3020, 16, 0.2, 1.6, X, 0.1, 1));
-    const planks = canvasTexture((g) => {
-      g.fillStyle = '#c99a6b';
+    // metal frame with hazard stripes along the bottom
+    const frame = 0x8d97ab;
+    s.add(boxMesh(frame, 17.6, 0.45, 0.8, X, 9.45, -0.1));
+    s.add(boxMesh(frame, 0.45, 9.6, 0.8, X - 8.75, 4.6, -0.1));
+    s.add(boxMesh(frame, 0.45, 9.6, 0.8, X + 8.75, 4.6, -0.1));
+    const hazard = canvasTexture((g) => {
+      g.fillStyle = '#ffd23f';
       g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#b4875a';
-      g.fillRect(0, 30, 64, 4);
-    }, 64, [12, 12]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), toon({ map: planks }));
+      g.fillStyle = '#141a26';
+      for (let i = -64; i < 128; i += 32) {
+        g.beginPath();
+        g.moveTo(i, 64);
+        g.lineTo(i + 16, 64);
+        g.lineTo(i + 80, 0);
+        g.lineTo(i + 64, 0);
+        g.closePath();
+        g.fill();
+      }
+    }, 64, [14, 1]);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.7, 1.2), toon({ map: hazard }));
+    base.position.set(X, 0.35, 0.05);
+    s.add(base);
+    // neon sign
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.2, 1.3),
+      new THREE.MeshBasicMaterial({ map: textTexture('ARMORY', 512, 128, '#ffe2c4', '#ff7a1a', '900 92px Rubik, Impact, sans-serif'), transparent: true, color: new THREE.Color(1.6, 1.4, 1.3) }),
+    );
+    sign.position.set(X, 8.55, -0.15);
+    s.add(sign);
+    // LED strip under the top frame
+    const led = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe8c0).multiplyScalar(2.2) }));
+    led.position.set(X, 9.15, 0.1);
+    s.add(led);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), toon({ color: 0x5b6478 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(X, 0, 5);
+    floor.receiveShadow = true;
     s.add(floor);
+    // side walls so nothing empty shows on wide screens
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.4, 12, 14), toon({ color: 0x39425f }));
+      side.position.set(X + sx * 13, 6, 4);
+      side.rotation.y = sx * 0.5;
+      s.add(side);
+    }
 
-    const slots: [number, number][] = [[-4.9, 6.6], [0, 6.6], [4.9, 6.6], [-4.9, 4.3], [0, 4.3], [4.9, 4.3], [-4.9, 2.0], [0, 2.0], [4.9, 2.0]];
+    const slots: [number, number][] = [[-5.4, 7.0], [0, 7.0], [5.4, 7.0], [-5.4, 4.6], [0, 4.6], [5.4, 4.6], [-5.4, 2.2], [0, 2.2], [5.4, 2.2]];
     WEAPONS.forEach((def, i) => {
       const [sx, sy] = slots[i];
       const holder = new THREE.Group();
+      // backlit card in the weapon's colour
+      const color = WEAPON_COLORS[def.id] ?? 0x2f6fe4;
+      const plateMat = toon({ color });
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(4.9, 2.1, 0.16), plateMat);
+      plate.position.set(0, 0.05, -0.45);
+      const inner = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.8, 0.05), toon({ color: new THREE.Color(color).lerp(new THREE.Color(0x1d2440), 0.55) }));
+      inner.position.set(0, 0.1, -0.35);
+      const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.4) });
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 0.06), stripMat);
+      strip.position.set(0, -0.92, -0.3);
+      holder.add(plate, inner, strip);
+      this.rackPlates.set(def.id, { plate: plateMat, strip: stripMat, color });
       const gun = buildGun(def);
       const len = gun.userData.length as number;
       const target = 1.2 + def.gunLength * 1.4;
@@ -278,17 +404,32 @@ export class MenuScene {
       this.rack.push({ id: def.id, group: holder, base: holder.position.clone() });
     });
 
-    const lamp = new THREE.SpotLight(0xfff1d6, 120, 30, 0.8, 0.6, 1.2);
-    lamp.position.set(X, 10, 9);
-    lamp.target.position.set(X, 4, 0);
+    const lamp = new THREE.SpotLight(0xfff1d6, 70, 32, 0.85, 0.6, 1.2);
+    lamp.position.set(X, 11, 10);
+    lamp.target.position.set(X, 4.5, 0);
     lamp.castShadow = true;
     lamp.shadow.mapSize.set(1024, 1024);
     s.add(lamp, lamp.target);
   }
 
+  /** Locked guns go grey, the equipped one gets a green light strip. */
+  setRackState(id: string, state: 'open' | 'equipped' | 'locked'): void {
+    const r = this.rackPlates.get(id);
+    if (!r) return;
+    r.plate.color.setHex(state === 'locked' ? 0x4a5168 : r.color);
+    r.strip.color.setHex(state === 'equipped' ? 0x3fff8a : state === 'locked' ? 0x30364a : 0xffffff).multiplyScalar(state === 'locked' ? 1 : 1.6);
+  }
+
   private buildViewer(): void {
     const s = this.scene, X = VIEWER_X;
-    // showroom: no floor, just floating cubes in the weapon's colour
+    // slowly turning sunburst behind the gun
+    this.viewerRays = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshBasicMaterial({ map: raysTexture(), transparent: true, opacity: 0.22, depthWrite: false, fog: false }),
+    );
+    this.viewerRays.position.set(X, 2.4, -14);
+    s.add(this.viewerRays);
+    // floating cubes in the weapon's colour
     const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(cubeGeo, this.decorMat);
@@ -300,6 +441,33 @@ export class MenuScene {
       this.viewerDecor.add(m);
     }
     s.add(this.viewerDecor);
+    // turntable with a glowing ring under the gun
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.5, 40), toon({ color: 0x20263a }));
+    table.position.set(X, 0.25, 0);
+    table.receiveShadow = true;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.08, 40), toon({ color: 0x3a4362 }));
+    top.position.set(X, 0.52, 0);
+    this.viewerRing = new THREE.Mesh(new THREE.TorusGeometry(2.12, 0.07, 8, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(2) }));
+    this.viewerRing.rotation.x = Math.PI / 2;
+    this.viewerRing.position.set(X, 0.56, 0);
+    // soft light cone rising from the table
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 2.0, 3.6, 32, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    cone.position.set(X, 2.4, 0);
+    s.add(table, top, this.viewerRing, cone);
+    // little sparks drifting up
+    const sparkGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(2.5) });
+    for (let i = 0; i < 16; i++) {
+      const p = new THREE.Mesh(sparkGeo, sparkMat);
+      p.userData.a = Math.random() * Math.PI * 2;
+      p.userData.r = 0.6 + Math.random() * 1.4;
+      p.userData.y = Math.random() * 4;
+      s.add(p);
+      this.sparks.push(p);
+    }
     this.viewerHolder.position.set(X, 2.4, 0);
     s.add(this.viewerHolder);
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -312,26 +480,56 @@ export class MenuScene {
 
   private buildPodium(): void {
     const s = this.scene, X = PODIUM_X;
-    const blocks: [number, number, number][] = [[0, 1.7, 0xffd23f], [-2.6, 1.15, 0xc9d1de], [2.6, 0.75, 0xe0a370]];
-    for (const [x, h, c] of blocks) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, 2.2), toon({ color: c }));
-      b.position.set(X + x, h / 2, 0);
-      b.castShadow = b.receiveShadow = true;
-      s.add(b);
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 2.3), toon({ color: new THREE.Color(c).multiplyScalar(0.8) }));
-      lip.position.set(X + x, h, 0);
-      s.add(lip);
-    }
-    this.podiumBack = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 1), toon({ color: 0x2f6fe4 }));
-    this.podiumBack.position.set(X, 8, -6);
+    // team-coloured sunburst wall behind a round white stage
+    this.podiumBack = new THREE.Mesh(new THREE.PlaneGeometry(60, 34), toon({ map: raysTexture(), color: 0x2f6fe4 }));
+    this.podiumBack.position.set(X, 8, -8);
     s.add(this.podiumBack);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), toon({ color: 0xb9c6d8 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(X, 0, 4);
-    floor.receiveShadow = true;
-    s.add(floor);
-    const key = new THREE.SpotLight(0xffffff, 70, 30, 0.6, 0.5, 1.2);
-    key.position.set(X + 2, 10, 8);
+    this.podiumRays = this.podiumBack;
+    this.podiumFloor = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), toon({ color: 0x1d3270 }));
+    this.podiumFloor.rotation.x = -Math.PI / 2;
+    this.podiumFloor.position.set(X, 0, 6);
+    this.podiumFloor.receiveShadow = true;
+    s.add(this.podiumFloor);
+    const stage = new THREE.Mesh(new THREE.CylinderGeometry(6.4, 6.8, 0.5, 56), toon({ color: 0xc9d3e6 }));
+    stage.position.set(X, 0.25, 0.4);
+    stage.receiveShadow = true;
+    const stageRim = new THREE.Mesh(new THREE.TorusGeometry(6.5, 0.11, 8, 80), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd23f).multiplyScalar(1.7) }));
+    stageRim.rotation.x = Math.PI / 2;
+    stageRim.position.set(X, 0.5, 0.4);
+    s.add(stage, stageRim);
+    // pedestals: gold, silver, bronze, each with a big number on the front
+    const peds: [number, number, number, string][] = [[0, 1.9, 0xf0a800, '1'], [-2.8, 1.3, 0x8fa0bd, '2'], [2.8, 0.85, 0xc86a2c, '3']];
+    for (const [x, h, c, n] of peds) {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, h, 28), toon({ color: c }));
+      body.position.set(X + x, 0.5 + h / 2, 0);
+      body.castShadow = body.receiveShadow = true;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.36, 0.16, 28), toon({ color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.25) }));
+      cap.position.set(X + x, 0.5 + h + 0.02, 0);
+      cap.receiveShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(1.37, 1.4, 0.18, 28), toon({ color: 0x141a26 }));
+      band.position.set(X + x, 0.6, 0);
+      const num = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.1, 1.1),
+        new THREE.MeshBasicMaterial({ map: textTexture(n, 128, 128, '#ffffff', '#141a26', '900 104px Rubik, Impact, sans-serif'), transparent: true }),
+      );
+      num.position.set(X + x, 0.5 + Math.max(0.55, h * 0.55), 1.37);
+      s.add(body, cap, band, num);
+    }
+    // light towers with blinking bulbs left and right
+    const bulbGeo = new THREE.SphereGeometry(0.16, 10, 8);
+    for (const sx of [-1, 1]) {
+      const tower = boxMesh(0x2a3354, 0.5, 9, 0.5, X + sx * 8.2, 4.5, -2);
+      const arm = boxMesh(0x2a3354, 3.2, 0.4, 0.5, X + sx * 6.8, 8.8, -2);
+      s.add(tower, arm);
+      for (let k = 0; k < 7; k++) {
+        const b = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        b.position.set(X + sx * 8.2, 1.2 + k * 1.15, -1.7);
+        s.add(b);
+        this.bulbs.push(b);
+      }
+    }
+    const key = new THREE.SpotLight(0xffffff, 38, 34, 0.7, 0.5, 1.2);
+    key.position.set(X + 2, 11, 9);
     key.target.position.set(X, 1.5, 0);
     key.castShadow = true;
     s.add(key, key.target);
@@ -344,17 +542,19 @@ export class MenuScene {
       m.dispose();
     }
     this.podiumCrew = [];
-    const spots: [number, number][] = [[0, 1.7], [-2.6, 1.15], [2.6, 0.75]];
+    const spots: [number, number][] = [[0, 2.48], [-2.8, 1.88], [2.8, 1.43]];
     const moves = ['cheer', 'dance', 'wave'] as const;
     entries.slice(0, 3).forEach((e, i) => {
       const m = new CharacterModel(e.team === 0 ? 0x3b82f6 : 0xef4444, weaponById(e.weapon), e.look);
       m.root.position.set(PODIUM_X + spots[i][0], spots[i][1], 0);
-      m.root.rotation.y = i === 1 ? 0.35 : i === 2 ? -0.35 : 0;
+      m.root.rotation.y = i === 1 ? 0.3 : i === 2 ? -0.3 : 0;
       m.gesture = moves[i];
       this.scene.add(m.root);
       this.podiumCrew.push(m);
     });
-    (this.podiumBack.material as THREE.MeshToonMaterial).color.setHex(entries[0]?.team === 1 ? 0xe0453b : 0x2f6fe4);
+    const red = entries[0]?.team === 1;
+    (this.podiumBack.material as THREE.MeshToonMaterial).color.setHex(red ? 0xe0453b : 0x2f6fe4);
+    (this.podiumFloor.material as THREE.MeshToonMaterial).color.setHex(red ? 0x6a1d24 : 0x1d3270);
     this.setView('podium');
     for (const x of [-3, 0, 3]) this.vfx.confetti(new THREE.Vector3(PODIUM_X + x, 9, 1));
   }
@@ -397,7 +597,7 @@ export class MenuScene {
   /** distance the depth-of-field should keep sharp for the current view (0 = no blur) */
   get focusDistance(): number {
     if (this.view === 'armory' || this.view === 'weapon') return 0;
-    if (this.view === 'podium') return this.camPos.distanceTo(new THREE.Vector3(PODIUM_X, 2, 0));
+    if (this.view === 'podium') return this.camPos.distanceTo(new THREE.Vector3(PODIUM_X, 3, 0));
     return this.camPos.distanceTo(this.hero.root.position) || 7;
   }
 
@@ -431,13 +631,16 @@ export class MenuScene {
     const changed = view !== this.view || this.tween === null;
     this.view = view;
     if (changed) this.flyTo();
-    const bg = this.scene.background as THREE.Color;
     if (view === 'weapon' && weaponId) {
-      bg.setHex(WEAPON_COLORS[weaponId] ?? 0x2f6fe4);
-      this.decorMat.color.copy(bg).lerp(new THREE.Color(0xffffff), 0.6);
-      (this.scene.fog as THREE.Fog).color.copy(bg);
+      const hex = WEAPON_COLORS[weaponId] ?? 0x2f6fe4;
+      this.scene.background = gradientBg(hex);
+      const c = new THREE.Color(hex);
+      this.decorMat.color.copy(c).lerp(new THREE.Color(0xffffff), 0.6);
+      (this.scene.fog as THREE.Fog).color.copy(c);
+      (this.viewerRing.material as THREE.MeshBasicMaterial).color.copy(c).lerp(new THREE.Color(0xffffff), 0.5).multiplyScalar(2.2);
     } else {
-      bg.copy(this.sky);
+      this.scene.background = this.bgColor;
+      this.bgColor.copy(this.sky);
       (this.scene.fog as THREE.Fog).color.copy(this.sky);
     }
     if (weaponId) this.lastWeapon = weaponId;
@@ -454,26 +657,40 @@ export class MenuScene {
 
   private pose(): Pose {
     const narrow = this.camera.aspect < 1.1;
+    // phones held sideways: very wide, short picture with UI on both sides
+    const wide = this.camera.aspect > 1.85;
     switch (this.view) {
       case 'armory':
-        return { pos: new THREE.Vector3(ARMORY_X, 4, narrow ? 19 : 11.5), look: new THREE.Vector3(ARMORY_X, 4.2, 0) };
+      {
+        // back off until the whole wall (18.5 × 10.4) fits, with a little room for the UI
+        const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+        const fit = Math.max(5.2 / tanH, 9.25 / (tanH * this.camera.aspect)) * (wide ? 1.2 : 1.1);
+        return { pos: new THREE.Vector3(ARMORY_X, 4.6, narrow ? 21 : fit), look: new THREE.Vector3(ARMORY_X, wide ? 5.1 : 4.9, 0) };
+      }
       case 'weapon':
         return narrow
           ? { pos: new THREE.Vector3(VIEWER_X, 2.8, 11), look: new THREE.Vector3(VIEWER_X, 0.2, 0) }
           : { pos: new THREE.Vector3(VIEWER_X + 2.9, 2.9, 9.5), look: new THREE.Vector3(VIEWER_X + 2.9, 2.3, 0) };
       case 'podium':
-        return narrow
-          ? { pos: new THREE.Vector3(PODIUM_X, 3.2, 13), look: new THREE.Vector3(PODIUM_X, 3.4, 0) }
-          : { pos: new THREE.Vector3(PODIUM_X + 3.2, 3.1, 10), look: new THREE.Vector3(PODIUM_X + 3.2, 2.4, 0) };
+        if (narrow) return { pos: new THREE.Vector3(PODIUM_X, 3.2, 13), look: new THREE.Vector3(PODIUM_X, 3.4, 0) };
+      {
+        // keep all three pedestals (about 9.4 wide) in the left ~56% of the screen, next to the result card
+        const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+        const d = Math.max(11.5, 9.4 / (2 * 0.56) / (tanH * this.camera.aspect));
+        const shift = 0.4 * d * tanH * this.camera.aspect;
+        return { pos: new THREE.Vector3(PODIUM_X + shift, 3.4 + (d - 11.5) * 0.12, d), look: new THREE.Vector3(PODIUM_X + shift, 2.8, 0) };
+      }
       case 'campaign':
         return narrow
           ? { pos: new THREE.Vector3(2.5, 1.8, 10), look: new THREE.Vector3(0, 2.4, 0) }
           : { pos: new THREE.Vector3(4.6, 1.3, 6.6), look: new THREE.Vector3(-0.6, 2.1, 0) };
       case 'wardrobe':
+        if (wide) return { pos: new THREE.Vector3(1.1, 2.3, 7.2), look: new THREE.Vector3(1.1, 2.1, 0) };
         return narrow
           ? { pos: new THREE.Vector3(0, 2.4, 8.5), look: new THREE.Vector3(0, 3.2, 0) }
           : { pos: new THREE.Vector3(0.2, 2.3, 6.6), look: new THREE.Vector3(0.2, 2.05, 0) };
       default:
+        if (wide) return { pos: new THREE.Vector3(0.9, 2.7, 9.2), look: new THREE.Vector3(0.7, 2.0, 0) };
         return narrow
           ? { pos: new THREE.Vector3(1.4, 3.4, 12), look: new THREE.Vector3(0.2, 2.2, 0) }
           : { pos: new THREE.Vector3(-1.2, 2.3, 7.4), look: new THREE.Vector3(-2.6, 1.8, 0) };
@@ -510,6 +727,20 @@ export class MenuScene {
       r.group.rotation.z = hov ? Math.sin(this.t * 3) * 0.03 : 0;
     }
     this.viewerHolder.rotation.y += dt * 0.7;
+    this.viewerRays.rotation.z += dt * 0.05;
+    this.podiumRays.rotation.z = 0;
+    this.bulbs.forEach((b, i) => {
+      const on = Math.sin(this.t * 5 + i * 0.9) > 0;
+      (b.material as THREE.MeshBasicMaterial).color.setScalar(on ? 2.4 : 0.6);
+    });
+    if (this.view === 'weapon') {
+      for (const p of this.sparks) {
+        p.userData.y = (p.userData.y + dt * 0.8) % 4;
+        p.userData.a += dt * 0.6;
+        p.position.set(VIEWER_X + Math.cos(p.userData.a) * p.userData.r, 0.6 + p.userData.y, Math.sin(p.userData.a) * p.userData.r);
+        p.scale.setScalar(1 - p.userData.y / 4);
+      }
+    }
     for (const c of this.viewerDecor.children) c.rotation.y += (c.userData.spin as number) * dt;
     this.viewerHolder.position.y = 2.4 + Math.sin(this.t * 1.5) * 0.1;
   }

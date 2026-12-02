@@ -53,12 +53,14 @@
       <div id="shell" class="overlay">
         <header class="topnav">
           <div class="logo-s"><svg class="logo-svg" viewBox="0 0 290 44" aria-label="Shooters Shoot"><g transform="rotate(-8 22 22)"><rect x="4" y="4" width="36" height="36" rx="9" fill="#ff7a1a" stroke="#141a26" stroke-width="3.5"/><circle cx="22" cy="22" r="9" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M22 8v8M22 28v8M8 22h8M28 22h8" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="22" cy="22" r="2.5" fill="#fff"/></g><text x="50" y="31" font-family="Black Ops One, Impact, sans-serif" font-size="23" fill="#fff" stroke="#141a26" stroke-width="5" paint-order="stroke" letter-spacing="1">SHOOTERS <tspan fill="#ff7a1a">SHOOT</tspan></text></svg></div>
+          <button class="back phone-back" data-go="home" aria-label="Back">‹</button>
+          <span class="phone-title" id="phoneTitle"></span>
           <nav class="tabs">
-            <button class="tab" data-go="home">Play</button>
-            <button class="tab" data-go="campaign">Campaign</button>
-            <button class="tab" data-go="armory">Weapons</button>
-            <button class="tab" data-go="skins">Skins</button>
-            <button class="tab" data-go="pass">Pass</button>
+            <button class="tab" data-go="home"><i>▶</i><span>Play</span></button>
+            <button class="tab" data-go="campaign"><i>🎖️</i><span>Campaign</span></button>
+            <button class="tab" data-go="armory"><i>🔫</i><span>Weapons</span></button>
+            <button class="tab" data-go="skins"><i>👕</i><span>Skins</span></button>
+            <button class="tab" data-go="pass"><i>🎟️</i><span>Pass</span></button>
           </nav>
           <div class="topright">
             <button class="profile-chip" id="profileBtn"><span class="pc-av" id="pcAvatar">P</span><span class="pc-name" id="pcName">Player</span><span class="pc-tier" id="pcTier">1</span></button>
@@ -77,12 +79,12 @@
             <div class="lbl">Enemies</div>
             <div class="seg-s" id="playDiffs"></div>
             <div class="soonline" id="playSoon"></div>
+            <button class="btn-primary pick-done" id="pickDone">Done</button>
           </div>
           <div class="infocard" id="playInfo">
-            <div class="ic-title" id="playModeName"></div>
-            <div class="ic-desc" id="playModeDesc"></div>
+            <button class="ic-head" id="playPick"><div class="ic-title" id="playModeName"></div><div class="ic-desc" id="playModeDesc"></div></button>
             <div class="ic-row"><span>Weapon</span><b id="playWeapon"></b><button class="btn-line" data-go="armory" data-ctx="quick">Change</button></div>
-            <button class="btn-primary" id="playStart">Find match</button>
+            <button class="btn-primary" id="playStart">Play</button>
           </div>
           <div class="dailycard" id="dailyCard">
             <div class="dc-head"><span>Daily quests</span><small id="dailyReset"></small></div>
@@ -91,6 +93,10 @@
             <div class="newsline" id="newsLine"></div>
           </div>
           <div class="emotebar" id="emoteBar"></div>
+          <div class="phone-chips">
+            <button class="pchip" id="emoteToggle" aria-label="Emotes"><i>😀</i><span>Emotes</span></button>
+            <button class="pchip" id="questChip" data-go="pass"><i>📜</i><span>Quests</span><b id="questCount">0/3</b></button>
+          </div>
         </section>
 
         <section class="pane" id="pane-campaign">
@@ -170,6 +176,13 @@
           <div class="skinrow" id="wpSkins"></div>
           <button class="btn range" id="wpRange">🎯 Try it out</button>
         </div>
+      </div>
+
+      <div id="rotateHint" class="hidden">
+        <div class="rh-phone"></div>
+        <b>Turn your phone sideways</b>
+        <small>Shooters Shoot plays best in landscape</small>
+        <button class="ghost" id="rotateDismiss">Play upright anyway</button>
       </div>
 
       <div id="pause" class="screen dim hidden">

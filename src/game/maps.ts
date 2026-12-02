@@ -151,7 +151,7 @@ export const MORE_MAPS: MapDef[] = [
     theme: {
       sky: 0xd6ecff, ground: 0xf4f8ff, floorA: '#eef3f9', floorB: '#e1e9f3',
       wall: [0.58, 0.28, 0.8], crate: 0x8a6a45, tree: 'pine', containers: [0x5d6a86, 0x7d889e, 0x2e6fb5],
-      outside: 'ice', water: 0x9fd2f0, cliff: 0xc9dff0, bush: [0xf2f8ff, 0x9fc4e0],
+      outside: 'ice', water: 0x4fa6dc, cliff: 0xc9dff0, bush: [0xf2f8ff, 0x9fc4e0],
     },
     half: [
       '##################',
