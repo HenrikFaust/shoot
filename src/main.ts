@@ -12,7 +12,7 @@ import { PostFX } from './game/postfx';
 import { MODE_COLORS, modeArt } from './ui/modeArt';
 import { mapThumb, renderMapThumbs } from './ui/mapThumbs';
 import { DIFFICULTIES } from './game/bot';
-import { CLASSES, RARITY, WEAPONS, WeaponClass, dps, levelStats, slotOf, weaponById } from './game/weapons';
+import { CLASSES, WEAPONS, WeaponClass, dps, levelStats, slotOf, weaponById } from './game/weapons';
 import { MAPS, mapById } from './game/maps';
 import { MODES } from './game/modes';
 import { loadSave, rankInfo, writeSave } from './save';
@@ -359,7 +359,6 @@ function renderArmory() {
       el.innerHTML = `<small>${label}</small><b>Empty</b><span class="lo-sub">Buy a rifle, shotgun or sniper</span>`;
     } else {
       const w = weaponById(id);
-      el.style.setProperty('--wc', hex(w.ui));
       el.innerHTML = `<small>${label}</small><img src="${weaponIcon(id)}" alt=""><b>${esc(w.name)}</b><span class="lo-sub">${quick ? CLASSES.find((c) => c.id === w.cls)!.name : `Level ${camp.weapons[id]}`}</span>`;
     }
     el.onclick = () => {
@@ -368,7 +367,9 @@ function renderArmory() {
       renderArmory();
     };
   }
-  const chips = [{ id: 'all', label: 'All' }, ...CLASSES.map((c) => ({ id: c.id, label: `${c.icon} ${c.plural}` }))];
+  // no tiers: just how many weapons there are in each class
+  const count = (id: string) => WEAPONS.filter((w) => id === 'all' || w.cls === id).length;
+  const chips = [{ id: 'all', label: `All <i>${count('all')}</i>` }, ...CLASSES.map((c) => ({ id: c.id, label: `${c.icon} ${c.plural} <i>${count(c.id)}</i>` }))];
   $('armFilter').innerHTML = chips.map((c) => `<button class="af-chip${armFilter === c.id ? ' on' : ''}" data-f="${c.id}">${c.label}</button>`).join('');
   $('armFilter').querySelectorAll<HTMLElement>('.af-chip').forEach((b) => (b.onclick = () => {
     sfx.select();
@@ -382,10 +383,9 @@ function renderArmory() {
     const lvl = camp.weapons[w.id] ?? 0;
     const locked = !quick && lvl === 0;
     const eq = slots.primary === w.id ? 'Primary' : slots.secondary === w.id ? 'Secondary' : '';
-    const meta = quick ? RARITY[w.rarity].name : locked ? `🔒 ${WEAPON_PRICES[w.id]} $` : `Level ${lvl}`;
+    const meta = quick ? CLASSES.find((c) => c.id === w.cls)!.name : locked ? `🔒 ${WEAPON_PRICES[w.id]} $` : `Level ${lvl}`;
     const card = document.createElement('button');
-    card.className = `wc2 r-${w.rarity}${locked ? ' locked' : ''}${eq ? ' eq' : ''}`;
-    card.style.setProperty('--wc', hex(w.ui));
+    card.className = `wc2${locked ? ' locked' : ''}${eq ? ' eq' : ''}`;
     card.innerHTML = `<span class="wc2-cls">${CLASSES.find((c) => c.id === w.cls)!.icon}</span>${eq ? `<span class="wc2-eq">${eq}</span>` : ''}
       <img src="${weaponIcon(w.id)}" alt=""><span class="wc2-name">${esc(w.name)}</span><span class="wc2-meta">${meta}</span>`;
     card.onclick = () => {
@@ -763,8 +763,7 @@ function renderWeaponPage() {
   const lvl = quick ? 1 : camp.weapons[w.id];
   $('wpName').textContent = w.name;
   const cls = CLASSES.find((c) => c.id === w.cls)!;
-  $('wpClass').innerHTML = `<span class="rar r-${w.rarity}">${RARITY[w.rarity].name}</span> ${cls.icon} ${cls.name} · ${cls.slot}`;
-  document.querySelector<HTMLElement>('.wcard')!.style.setProperty('--wc', hex(w.ui));
+  $('wpClass').innerHTML = `${cls.icon} ${cls.name} · ${cls.slot}`;
   const shown = quick ? 0 : lvl;
   $('wpLevels').innerHTML = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < shown ? 'on' : ''}"></i>`).join('');
   $('wpLvlText').textContent = quick ? 'Quick play · unlocked' : lvl > 0 ? `Level ${lvl}` : `🔒 ${WEAPON_PRICES[w.id]} $`;

@@ -412,8 +412,8 @@ export class Game {
         this.lastAimAt = now;
       }
     } else if (inp.isTouch && !inp.mouseActive) {
-      // keep looking where you aimed; only after a pause turn smoothly to the walking direction
-      if (p.move.lengthSq() > 0.01 && now - this.lastAimAt > 2.5) {
+      // look where you walk; right after a shot or throw keep the aim a moment so it lands where you aimed
+      if (p.move.lengthSq() > 0.01 && now - this.lastAimAt > 0.35) {
         const target = Math.atan2(p.move.x, p.move.y);
         p.facing += angleDiff(p.facing, target) * (1 - Math.exp(-10 * dt));
       }

@@ -201,7 +201,7 @@ export class Hud {
     const el = this.switcher;
     el.classList.toggle('hidden', defs.length < 2);
     if (defs.length < 2) return;
-    el.innerHTML = defs.map((d, i) => `<div class="ws-slot${i === slot ? ' on' : ''}" style="--wc:#${d.ui.toString(16).padStart(6, '0')}">
+    el.innerHTML = defs.map((d, i) => `<div class="ws-slot${i === slot ? ' on' : ''}"">
       <img src="${weaponIcon(d.id)}" alt=""><span>${d.name}</span><em>${i === 0 ? 'Primary' : 'Secondary'}</em></div>`).join('') + '<i class="ws-hint">⇆</i>';
     el.classList.remove('swapped');
     void el.offsetWidth;

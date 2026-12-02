@@ -56,19 +56,30 @@ export class Input {
       this.mouseDown = false;
     });
 
+    // iOS sends fake mouse events after a long touch; only a real mouse (pointerType 'mouse') may aim
     const touchedRecently = () => performance.now() - this.lastTouch < 1000;
-    window.addEventListener('mousemove', (e) => {
-      if (touchedRecently()) return;
+    const touchSeen = () => {
+      this.lastTouch = performance.now();
+      this.mouseActive = false;
+      this.mouseDown = false;
+    };
+    window.addEventListener('touchstart', touchSeen, { capture: true, passive: true });
+    window.addEventListener('touchend', touchSeen, { capture: true, passive: true });
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || touchedRecently()) return;
       [this.mouseX, this.mouseY] = toLocal(e.clientX, e.clientY);
       this.mouseActive = true;
     });
-    window.addEventListener('mousedown', (e) => {
-      if (!touchedRecently() && e.button === 2) this.superQueued = true;
-      if (touchedRecently() || e.button !== 0) return;
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || touchedRecently()) return;
+      if (e.button === 2) this.superQueued = true;
+      if (e.button !== 0) return;
       if (e.target instanceof Element && e.target.closest('button, .screen')) return;
       this.mouseDown = true;
     });
-    window.addEventListener('mouseup', () => (this.mouseDown = false));
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse') this.mouseDown = false;
+    });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
     let wheelAt = 0;
     window.addEventListener('wheel', (e) => {
