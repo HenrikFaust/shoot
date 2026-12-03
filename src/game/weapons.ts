@@ -77,89 +77,89 @@ export const slotOf = (def: WeaponDef) => CLASSES.find((c) => c.id === def.cls)!
 export const WEAPONS: WeaponDef[] = [
   // ---------------------------------------------------------------- pistols (secondary)
   {
-    id: 'pistol', name: 'Pistol', desc: 'Reliable and quick', cls: 'pistol', rarity: 'common', ui: 0x8e5cff,
+    id: 'pistol', name: 'USP-S', desc: 'Reliable and quick', cls: 'pistol', rarity: 'common', ui: 0x8e5cff,
     damage: 22, fireRate: 4.2, mag: 12, reload: 1.1, spread: 0.03, pellets: 1,
     speed: 48, range: 26, shake: 0.12, color: 0xffe066, gunLength: 0.55, pitch: 1.4, moveMul: 1.05,
     super: 'rapid', superName: 'Deadeye', superDesc: '5 seconds: 2.5× fire rate, +30% damage, perfect aim, no ammo used', superCost: 480,
   },
   {
-    id: 'revolver', name: 'Revolver', desc: 'Six heavy rounds, hits hard', cls: 'pistol', rarity: 'rare', ui: 0xb0662e,
+    id: 'revolver', name: 'Desert Eagle', desc: 'Heavy rounds, hits hard', cls: 'pistol', rarity: 'rare', ui: 0xb0662e,
     damage: 46, fireRate: 1.9, mag: 6, reload: 1.9, spread: 0.012, pellets: 1,
     speed: 60, range: 30, shake: 0.3, color: 0xffc46b, gunLength: 0.7, pitch: 0.9, moveMul: 1.02,
     super: 'fan', superName: 'Fan the Hammer', superDesc: 'Two fans of 13 heavy shots in front of you', superCost: 500,
   },
   {
-    id: 'burstpistol', name: 'Burst Pistol', desc: 'Three rounds with every pull', cls: 'pistol', rarity: 'rare', ui: 0x2fb5a8, burst: 3,
+    id: 'burstpistol', name: 'Glock-18', desc: 'Three rounds with every pull', cls: 'pistol', rarity: 'rare', ui: 0x2fb5a8, burst: 3,
     damage: 15, fireRate: 2.3, mag: 18, reload: 1.4, spread: 0.035, pellets: 1,
     speed: 52, range: 24, shake: 0.1, color: 0x7affd9, gunLength: 0.6, pitch: 1.5, moveMul: 1.05,
     super: 'shield', superName: 'Bubble', superDesc: 'A shield bubble that blocks 150 damage for 6 seconds', superCost: 520,
   },
   // ---------------------------------------------------------------- SMGs (secondary)
   {
-    id: 'smg', name: 'SMG', desc: 'Bullet storm at mid range', cls: 'smg', rarity: 'common', ui: 0xff7a2f,
+    id: 'smg', name: 'MP5-SD', desc: 'Bullet storm at mid range', cls: 'smg', rarity: 'common', ui: 0xff7a2f,
     damage: 11, fireRate: 11, mag: 32, reload: 1.6, spread: 0.09, pellets: 1,
     speed: 46, range: 22, shake: 0.07, color: 0xffb347, gunLength: 0.75, pitch: 1.6, moveMul: 1.0,
     super: 'ring', superName: 'Bullet Spin', superDesc: 'Three spinning rings of 24 bullets all around you', superCost: 600,
   },
   {
-    id: 'stinger', name: 'Stinger', desc: 'Tiny, very fast, short range', cls: 'smg', rarity: 'rare', ui: 0xe8417a,
+    id: 'stinger', name: 'MAC-10', desc: 'Tiny, very fast, short range', cls: 'smg', rarity: 'rare', ui: 0xe8417a,
     damage: 8, fireRate: 15, mag: 30, reload: 1.4, spread: 0.12, pellets: 1,
     speed: 48, range: 17, shake: 0.05, color: 0xff8ab8, gunLength: 0.6, pitch: 1.9, moveMul: 1.1,
     super: 'heal', superName: 'Adrenaline', superDesc: 'Heal 60 HP and run 40% faster for 4 seconds', superCost: 520,
   },
   {
-    id: 'drum', name: 'Drum SMG', desc: 'Huge drum magazine, keep firing', cls: 'smg', rarity: 'epic', ui: 0x5a6b8c,
+    id: 'drum', name: 'PP-Bizon', desc: 'Huge drum magazine, keep firing', cls: 'smg', rarity: 'epic', ui: 0x5a6b8c,
     damage: 10, fireRate: 10, mag: 60, reload: 2.6, spread: 0.1, pellets: 1,
     speed: 46, range: 21, shake: 0.07, color: 0xffd08a, gunLength: 0.85, pitch: 1.45, moveMul: 0.95,
     super: 'rapid', superName: 'Drum Roll', superDesc: '5 seconds of double fire rate without using ammo', superCost: 600,
   },
   // ---------------------------------------------------------------- rifles (primary)
   {
-    id: 'rifle', name: 'Assault Rifle', desc: 'The all-rounder', cls: 'rifle', rarity: 'common', ui: 0x2f6fe4,
+    id: 'rifle', name: 'M4A4', desc: 'The all-rounder', cls: 'rifle', rarity: 'common', ui: 0x2f6fe4,
     damage: 18, fireRate: 6.5, mag: 26, reload: 1.9, spread: 0.045, pellets: 1,
     speed: 58, range: 32, shake: 0.11, color: 0x7cf0ff, gunLength: 1.05, pitch: 1.0, moveMul: 0.95,
     super: 'grenade', superName: 'Cluster Bomb', superDesc: 'A huge blast that splits into five bomblets', superCost: 560,
   },
   {
-    id: 'burstrifle', name: 'Burst Rifle', desc: 'Accurate three-round bursts', cls: 'rifle', rarity: 'rare', ui: 0x3f8f7a, burst: 3,
+    id: 'burstrifle', name: 'FAMAS', desc: 'Accurate three-round bursts', cls: 'rifle', rarity: 'rare', ui: 0x3f8f7a, burst: 3,
     damage: 20, fireRate: 1.9, mag: 24, reload: 1.8, spread: 0.022, pellets: 1,
     speed: 62, range: 34, shake: 0.13, color: 0x9cffc8, gunLength: 1.1, pitch: 1.1, moveMul: 0.96,
     super: 'airstrike', superName: 'Airstrike', superDesc: 'Five blasts walk forward in a line', superCost: 560,
   },
   {
-    id: 'battle', name: 'Battle Rifle', desc: 'Slow, heavy single shots', cls: 'rifle', rarity: 'epic', ui: 0x7a5a3a,
+    id: 'battle', name: 'AK-47', desc: 'Slow, heavy single shots', cls: 'rifle', rarity: 'epic', ui: 0x7a5a3a,
     damage: 34, fireRate: 3.2, mag: 14, reload: 2.0, spread: 0.015, pellets: 1,
     speed: 70, range: 38, shake: 0.2, color: 0xffe0a0, gunLength: 1.2, pitch: 0.8, moveMul: 0.93,
     super: 'beam', superName: 'Piercing Round', superDesc: 'A beam that deals 160 damage to everyone in a line', superCost: 560,
   },
   // ---------------------------------------------------------------- shotguns (primary)
   {
-    id: 'shotgun', name: 'Pump Shotgun', desc: 'Brutal up close', cls: 'shotgun', rarity: 'common', ui: 0xf2a900,
+    id: 'shotgun', name: 'Nova', desc: 'Brutal up close', cls: 'shotgun', rarity: 'common', ui: 0xf2a900,
     damage: 12, fireRate: 1.2, mag: 6, reload: 2.1, spread: 0.22, pellets: 8,
     speed: 40, range: 13, shake: 0.4, color: 0xff7a59, gunLength: 0.95, pitch: 0.6, moveMul: 0.97,
     super: 'dash', superName: 'Charge', superDesc: 'Unstoppable dash that ends in a big shockwave', superCost: 520,
   },
   {
-    id: 'autoshot', name: 'Auto Shotgun', desc: 'Fires as fast as you pull', cls: 'shotgun', rarity: 'rare', ui: 0xd9542b,
+    id: 'autoshot', name: 'XM1014', desc: 'Fires as fast as you pull', cls: 'shotgun', rarity: 'rare', ui: 0xd9542b,
     damage: 8, fireRate: 2.6, mag: 10, reload: 2.4, spread: 0.26, pellets: 6,
     speed: 40, range: 11, shake: 0.28, color: 0xffa070, gunLength: 1.0, pitch: 0.75, moveMul: 0.95,
     super: 'shield', superName: 'Riot Shield', superDesc: 'A shield bubble that blocks 150 damage for 6 seconds', superCost: 520,
   },
   {
-    id: 'double', name: 'Double Barrel', desc: 'Two shells, devastating', cls: 'shotgun', rarity: 'epic', ui: 0x8c3b2e,
+    id: 'double', name: 'Sawed-Off', desc: 'Two shells, devastating', cls: 'shotgun', rarity: 'epic', ui: 0x8c3b2e,
     damage: 13, fireRate: 3.5, mag: 2, reload: 1.7, spread: 0.24, pellets: 9,
     speed: 40, range: 10, shake: 0.55, color: 0xff6a3d, gunLength: 1.05, pitch: 0.5, moveMul: 1.0,
     super: 'wave', superName: 'Dragon Breath', superDesc: 'A blast of fire in front of you: 90 damage and a hard push', superCost: 500,
   },
   // ---------------------------------------------------------------- snipers (primary)
   {
-    id: 'sniper', name: 'Sniper', desc: 'One hit is enough', cls: 'sniper', rarity: 'epic', ui: 0x1fa060,
+    id: 'sniper', name: 'AWP', desc: 'One hit is enough', cls: 'sniper', rarity: 'epic', ui: 0x1fa060,
     damage: 100, fireRate: 0.75, mag: 5, reload: 2.6, spread: 0.004, pellets: 1,
     speed: 95, range: 55, shake: 0.5, color: 0xc084fc, gunLength: 1.45, pitch: 0.45, moveMul: 0.88,
     super: 'beam', superName: 'Piercer', superDesc: 'A wide beam that deals 220 damage to everyone in a line', superCost: 560,
   },
   {
-    id: 'marksman', name: 'Marksman', desc: 'Semi-auto, quick follow-up shots', cls: 'sniper', rarity: 'rare', ui: 0x4f7a2a,
+    id: 'marksman', name: 'SCAR-20', desc: 'Semi-auto, quick follow-up shots', cls: 'sniper', rarity: 'rare', ui: 0x4f7a2a,
     damage: 55, fireRate: 1.6, mag: 8, reload: 2.2, spread: 0.008, pellets: 1,
     speed: 85, range: 45, shake: 0.3, color: 0xd4ff7a, gunLength: 1.3, pitch: 0.65, moveMul: 0.92,
     super: 'rapid', superName: 'Focus', superDesc: '5 seconds: double fire rate, +30% damage, no ammo used', superCost: 560,
