@@ -1790,6 +1790,7 @@ body.phone .end-home { left: calc(14px + var(--safe-l)); bottom: calc(12px + var
 .pb-title { font-family: var(--display); font-size: 14px; letter-spacing: 0.5px; color: #ffd23f; margin-right: 2px; }
 .pb-title b { color: #fff; font-weight: inherit; }
 .pb-leave { flex: none; padding: 4px 10px; border-radius: 9px; background: #ff5e5e; color: #fff; font-weight: 800; font-size: 12px; box-shadow: 0 2px 0 #141a26; }
+.fixed-map #playMaps, .fixed-map .lbl-maps { display: none; }
 .pm { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 8px 2px 2px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); opacity: 0.5; }
 .pm.on { opacity: 1; }
 .pm.me { background: rgba(255, 210, 63, 0.18); }

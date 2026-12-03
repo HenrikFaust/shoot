@@ -35,7 +35,7 @@ export interface StartInfo {
 
 export const MAX_PARTY = 4;
 /** modes that work with friends so far */
-export const PARTY_MODES = ['tdm', 'flag', 'zone', 'ladder'];
+export const PARTY_MODES = ['tdm', 'flag', 'zone', 'ladder', 'yard'];
 
 type RoomMsg =
   | { k: 'hello'; m: Member }
@@ -126,11 +126,11 @@ export class Party {
     this.broadcastState();
   }
 
-  /** Host: everyone connected plays; bots fill both teams up to 3 (or more if the party is bigger). */
-  start(botNames: string[], botWeapons: string[]): StartInfo | null {
+  /** Host: everyone connected plays; bots fill both teams up to `teamSize` (or more if the party is bigger). */
+  start(botNames: string[], botWeapons: string[], teamSize = 3): StartInfo | null {
     if (!this.isHost) return null;
     const humans = this.state.members.filter((m) => this.connected(m.id));
-    const size = Math.max(3, humans.length);
+    const size = Math.max(teamSize, humans.length);
     const roster: RosterEntry[] = humans.map((m) => ({
       name: m.name, team: 0, human: true, peer: m.id, look: m.look, weapon: m.weapon, secondary: m.secondary,
     }));

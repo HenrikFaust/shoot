@@ -16,14 +16,21 @@ export class Minimap {
     this.base = document.createElement('canvas');
     this.base.width = canvas.width;
     this.base.height = canvas.height;
+    this.rebake();
+  }
+
+  /** Redraw the walls (after a round layout changed). */
+  rebake(): void {
+    const m = this.game.map;
     const g = this.base.getContext('2d')!;
+    g.clearRect(0, 0, this.base.width, this.base.height);
     g.fillStyle = 'rgba(20, 28, 44, 0.78)';
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillRect(0, 0, this.base.width, this.base.height);
     for (let z = 0; z < m.h; z++) {
       for (let x = 0; x < m.w; x++) {
         const c = m.cell(x, z);
         if (c === 0 || c === 7) continue;
-        g.fillStyle = c === 6 ? 'rgba(63, 174, 73, 0.8)' : c === 2 ? '#a77d47' : '#c7d0de';
+        g.fillStyle = c === 6 ? 'rgba(63, 174, 73, 0.8)' : c === 2 ? '#a77d47' : c === 3 ? '#e8a25a' : '#c7d0de';
         g.fillRect(x * this.scale, z * this.scale, this.scale, this.scale);
       }
     }

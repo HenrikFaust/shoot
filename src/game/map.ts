@@ -2,6 +2,20 @@ import * as THREE from 'three';
 import { toon } from './toon';
 import type { MapDef } from './maps';
 import { modelSized } from './assets';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/** One piece of a round's layout (Container Clash): a container 1 tile wide, or a pallet of barrels. */
+export interface LayoutPiece {
+  x: number;
+  z: number;
+  /** tiles along its length */
+  len: number;
+  vertical: boolean;
+  kind: 'container' | 'barrels';
+  color: number;
+  /** a second container sits on top */
+  stack?: number;
+}
 
 export const TILE = 2;
 const WALL_H = 2.2;
@@ -38,6 +52,13 @@ export class GameMap {
   /** Showdown power boxes (cell index -> box); they sit on crate cells so bullets and paths treat them as crates */
   readonly powerBoxes = new Map<number, { hp: number; max: number; mesh: THREE.Group; bar: THREE.Mesh; pos: THREE.Vector3; wobble: number }>();
   onPowerBoxBroken: ((pos: THREE.Vector3) => void) | null = null;
+  /** cells as the map was built, before any round layout */
+  private baseCells: Uint8Array;
+  private layoutGroup: THREE.Group | null = null;
+  private layoutCells: number[] = [];
+  private drops: { o: THREE.Object3D; at: number; landed: boolean }[] = [];
+  /** a dropped container hit the floor (dust, thud) */
+  onLand: ((pos: THREE.Vector3, big: boolean) => void) | null = null;
 
   constructor(readonly def: MapDef) {
     const rows = keepPadsAwayFromBase(def.half).map((r) => r + [...r].reverse().map((c) => (c === 'A' ? 'B' : c)).join(''));
@@ -56,6 +77,91 @@ export class GameMap {
         }
       });
     });
+    this.baseCells = this.cells.slice();
+  }
+
+  /** Cell type of the map itself, ignoring the current round's containers. */
+  baseCell(x: number, z: number): number {
+    if (x < 0 || z < 0 || x >= this.w || z >= this.h) return 1;
+    return this.baseCells[z * this.w + x];
+  }
+
+  /** Replace the round layout: old containers vanish, new ones drop in from the sky. */
+  setLayout(scene: THREE.Scene, pieces: LayoutPiece[], now: number): void {
+    for (const i of this.layoutCells) this.cells[i] = this.baseCells[i];
+    this.layoutCells = [];
+    if (this.layoutGroup) {
+      scene.remove(this.layoutGroup);
+      this.layoutGroup.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose();
+      });
+    }
+    this.drops = [];
+    const group = new THREE.Group();
+    this.layoutGroup = group;
+    scene.add(group);
+    const t0 = now;
+    pieces.forEach((p, n) => {
+      for (let k = 0; k < p.len; k++) {
+        const x = p.x + (p.vertical ? 0 : k), z = p.z + (p.vertical ? k : 0);
+        const i = z * this.w + x;
+        this.cells[i] = p.kind === 'container' ? 3 : 4;
+        this.layoutCells.push(i);
+      }
+      const cx = (p.x + (p.vertical ? 1 : p.len) / 2) * TILE, cz = (p.z + (p.vertical ? p.len : 1) / 2) * TILE;
+      // yellow dashed parking box on the floor shows where it will land
+      const mark = new THREE.Mesh(floorMarkGeo(p.len * TILE, TILE), MARK_MAT);
+      mark.position.set(cx, 0.02, cz);
+      mark.rotation.y = p.vertical ? Math.PI / 2 : 0;
+      group.add(mark);
+      const o = p.kind === 'container' ? containerMesh(p.len * TILE, p.color, p.stack) : barrelPallet((p.x * 7 + p.z * 3) % 2 === 0);
+      o.position.set(cx, 30, cz);
+      o.visible = false;
+      o.rotation.y = p.vertical ? Math.PI / 2 : 0;
+      group.add(o);
+      this.drops.push({ o, at: t0 + 0.15 + n * 0.09, landed: false });
+    });
+    this.open = [];
+    this.cells.forEach((c, i) => {
+      if (c === 0) this.open.push(i);
+    });
+  }
+
+  /** Falling containers of a new layout (game time: they wait while the match intro runs). */
+  updateLayout(now: number): void {
+    if (!this.drops.length) return;
+    let busy = false;
+    for (const d of this.drops) {
+      const t = now - d.at;
+      if (t < 0) {
+        busy = true;
+        d.o.visible = false;
+        continue;
+      }
+      d.o.visible = true;
+      const fall = 0.55;
+      if (t < fall) {
+        busy = true;
+        const k = t / fall;
+        d.o.position.y = 30 * (1 - k * k);
+        d.o.scale.set(1, 1, 1);
+      } else {
+        if (!d.landed) {
+          d.landed = true;
+          this.onLand?.(d.o.position, d.o.userData.big as boolean);
+        }
+        // squash on impact, then settle
+        const b = t - fall;
+        const sq = b < 0.35 ? Math.sin((b / 0.35) * Math.PI) * 0.12 * (1 - b / 0.35) : 0;
+        d.o.position.y = 0;
+        d.o.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+        if (b < 0.35) busy = true;
+      }
+    }
+    if (!busy) {
+      for (const d of this.drops) d.o.scale.set(1, 1, 1);
+      this.drops = [];
+    }
   }
 
   get centerPoint(): THREE.Vector3 {
@@ -877,6 +983,9 @@ export class GameMap {
       scatter(this, scene, ['pipe'], 12, 1, 2, rim);
     } else if (id === 'arena') {
       this.buildStands(scene);
+    } else if (id === 'yard') {
+      scatter(this, scene, ['crate:blaster', 'crate:color'], 24, 1.2, 2.4, rim);
+      scatter(this, scene, ['tree:palm', 'tree:palmShort'], 10, 2.5, 4.5, rim);
     } else {
       scatter(this, scene, ['tree:oak', 'tree:default', 'tree:detailed', 'bush:large'], 40, 2.5, 5, rim);
       scatter(this, scene, ['building:a', 'building:c', 'building:f'], 8, 6, 9, rim, true);
@@ -996,4 +1105,165 @@ function keepPadsAwayFromBase(half: string[]): string[] {
     r[x] = '.';
   }));
   return rows.map((r) => r.join(''));
+}
+
+// ------------------------------------------------------------------ Container Clash pieces
+
+const MARK_MAT = new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.9, depthWrite: false });
+const LAYOUT_MAT = toon({ color: 0xffffff, vertexColors: true });
+const EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x1a1c24, transparent: true, opacity: 0.5 });
+let labelMat: THREE.MeshBasicMaterial | null = null;
+
+/** A box with one flat colour baked into its vertices, so a whole container is a single mesh. */
+function part(sx: number, sy: number, sz: number, x: number, y: number, z: number, color: THREE.Color): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(sx, sy, sz).toNonIndexed();
+  g.translate(x, y, z);
+  const n = g.getAttribute('position').count;
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.set([color.r, color.g, color.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** Big white CARGO lettering for the container sides (one shared texture). */
+function cargoLabel(): THREE.MeshBasicMaterial {
+  if (labelMat) return labelMat;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  // three little waves as a logo, then the word
+  g.lineWidth = 6;
+  g.strokeStyle = 'rgba(255,255,255,0.92)';
+  for (let k = 0; k < 3; k++) {
+    g.beginPath();
+    g.moveTo(10, 20 + k * 13);
+    g.quadraticCurveTo(26, 10 + k * 13, 42, 20 + k * 13);
+    g.quadraticCurveTo(52, 26 + k * 13, 60, 18 + k * 13);
+    g.stroke();
+  }
+  g.font = '900 44px Rubik, Impact, sans-serif';
+  g.textBaseline = 'middle';
+  g.fillText('CARGO', 72, 35);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  labelMat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false });
+  return labelMat;
+}
+
+/** Shipping container along x: corrugated sides, corner posts, door bars and a ribbed roof. */
+export function containerMesh(length: number, color: number, stack?: number): THREE.Group {
+  const root = new THREE.Group();
+  const one = (col: number, y0: number) => {
+    const H = CONTAINER_H, L = length - 0.16, W = TILE - 0.3;
+    const base = new THREE.Color(col);
+    const dark = base.clone().offsetHSL(0, 0, -0.12);
+    const darker = base.clone().offsetHSL(0, -0.1, -0.24);
+    const light = base.clone().offsetHSL(0, 0, 0.08);
+    const steel = new THREE.Color(0x3a404c);
+    const bars = new THREE.Color(0xc9ced8);
+    const parts: THREE.BufferGeometry[] = [part(L, H, W, 0, H / 2, 0, base)];
+    // corrugation on the long sides
+    const ribs = Math.floor(L / 0.5);
+    for (let r = 1; r < ribs; r++) {
+      const x = -L / 2 + (r * L) / ribs;
+      for (const side of [-1, 1]) parts.push(part(0.16, H - 0.34, 0.07, x, H / 2, side * (W / 2 + 0.03), dark));
+    }
+    // roof ribs: what the top-down camera sees most
+    for (let r = 1; r < ribs; r++) parts.push(part(0.1, 0.05, W - 0.2, -L / 2 + (r * L) / ribs, H + 0.025, 0, light));
+    // frame rails and corner posts
+    for (const y of [0.08, H - 0.08]) for (const side of [-1, 1]) parts.push(part(L + 0.04, 0.16, 0.2, 0, y, side * (W / 2 - 0.06), darker));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(part(0.22, H + 0.04, 0.22, sx * (L / 2 - 0.05), (H + 0.04) / 2, sz * (W / 2 - 0.05), steel));
+    // door end: frame and four locking bars
+    parts.push(part(0.08, H - 0.3, W - 0.3, L / 2 + 0.01, H / 2, 0, dark));
+    for (const z of [-0.55, -0.2, 0.2, 0.55]) parts.push(part(0.07, H - 0.45, 0.06, L / 2 + 0.07, H / 2, z, bars));
+    const geo = mergeGeometries(parts)!;
+    for (const p of parts) p.dispose();
+    const mesh = new THREE.Mesh(geo, LAYOUT_MAT);
+    mesh.position.y = y0;
+    mesh.castShadow = mesh.receiveShadow = true;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, W)), EDGE_MAT);
+    edges.position.y = H / 2;
+    mesh.add(edges);
+    if (L > 3) {
+      for (const side of [-1, 1]) {
+        const label = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(3.2, L * 0.6), 0.8), cargoLabel());
+        label.position.set(-0.2, H * 0.6, side * (W / 2 + 0.08));
+        label.rotation.y = side > 0 ? 0 : Math.PI;
+        mesh.add(label);
+      }
+    }
+    root.add(mesh);
+    return mesh;
+  };
+  one(color, 0);
+  if (stack !== undefined) {
+    const top = one(stack, CONTAINER_H);
+    top.rotation.y = 0.04;
+  }
+  root.userData.big = true;
+  return root;
+}
+
+/** Wooden pallet with a few oil barrels. */
+function barrelPallet(red: boolean): THREE.Group {
+  const root = new THREE.Group();
+  const wood = new THREE.Color(0xb07a45), woodDark = new THREE.Color(0x8a5a2e);
+  const parts: THREE.BufferGeometry[] = [part(1.7, 0.12, 1.7, 0, 0.18, 0, wood)];
+  for (const z of [-0.65, 0, 0.65]) parts.push(part(1.7, 0.12, 0.22, 0, 0.06, z, woodDark));
+  const mesh = new THREE.Mesh(mergeGeometries(parts)!, LAYOUT_MAT);
+  for (const p of parts) p.dispose();
+  mesh.castShadow = mesh.receiveShadow = true;
+  root.add(mesh);
+  const spots: [number, number][] = [[-0.4, -0.4], [0.4, -0.35], [-0.35, 0.42], [0.42, 0.4]];
+  spots.forEach(([x, z], k) => {
+    const c = new THREE.Color(k % 2 === 0 ? (red ? 0xd64541 : 0x2e86de) : (red ? 0x2e86de : 0x3a404c));
+    const bp = [
+      new THREE.CylinderGeometry(0.36, 0.36, 1.1, 10).translate(0, 0.79, 0),
+      new THREE.CylinderGeometry(0.38, 0.38, 0.08, 10).translate(0, 0.6, 0),
+      new THREE.CylinderGeometry(0.38, 0.38, 0.08, 10).translate(0, 1.0, 0),
+    ].map((g, n) => {
+      const ng = g.toNonIndexed();
+      g.dispose();
+      const cnt = ng.getAttribute('position').count;
+      const arr = new Float32Array(cnt * 3);
+      const cc = n === 0 ? c : c.clone().offsetHSL(0, 0, -0.15);
+      for (let i = 0; i < cnt; i++) arr.set([cc.r, cc.g, cc.b], i * 3);
+      ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      ng.deleteAttribute('uv');
+      return ng;
+    });
+    const b = new THREE.Mesh(mergeGeometries(bp)!, LAYOUT_MAT);
+    for (const g of bp) g.dispose();
+    b.position.set(x, 0, z);
+    b.castShadow = true;
+    root.add(b);
+  });
+  root.userData.big = false;
+  return root;
+}
+
+/** Dashed yellow rectangle (length along x). */
+function floorMarkGeo(length: number, width: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const L = length + 0.3, W = width + 0.1, t = 0.12, dash = 0.5, gap = 0.3;
+  const run = (len: number, along: 'x' | 'z', fixed: number) => {
+    for (let s = -len / 2; s < len / 2; s += dash + gap) {
+      const d = Math.min(dash, len / 2 - s);
+      const g = along === 'x' ? new THREE.PlaneGeometry(d, t) : new THREE.PlaneGeometry(t, d);
+      g.rotateX(-Math.PI / 2);
+      if (along === 'x') g.translate(s + d / 2, 0, fixed);
+      else g.translate(fixed, 0, s + d / 2);
+      parts.push(g);
+    }
+  };
+  run(L, 'x', -W / 2);
+  run(L, 'x', W / 2);
+  run(W, 'z', -L / 2);
+  run(W, 'z', L / 2);
+  const geo = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
+  return geo;
 }

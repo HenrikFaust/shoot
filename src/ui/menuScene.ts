@@ -8,6 +8,7 @@ import { DEFAULT_LOOK, Look } from '../game/looks';
 import { Vfx } from '../game/vfx';
 import { modelSized } from '../game/assets';
 import { Backdrop, buildBackdrop } from './menuBackdrop';
+import { containerMesh } from '../game/map';
 
 export type MenuView = 'lobby' | 'campaign' | 'armory' | 'weapon' | 'wardrobe' | 'podium';
 
@@ -750,6 +751,30 @@ export class MenuScene {
           p.position.set(Math.cos(a) * p.userData.r, 0.6 + Math.sin(t + p.userData.a) * 0.3, -6 + Math.sin(a) * p.userData.r * 0.6);
           p.scale.setScalar(p.userData.s * (1 + Math.sin(t * 1.3 + p.userData.a) * 0.2));
           p.rotation.y = t * 0.3;
+        }
+      });
+    } else if (id === 'yard') {
+      // Container Clash: a stacked pair on the left, one on the right that keeps dropping in
+      const left = containerMesh(6, 0xff7a2f, 0x2f7fe0);
+      left.position.set(-7.4, 0, -5.4);
+      left.rotation.y = 0.25;
+      const right = containerMesh(6, 0xffb020);
+      right.position.set(7.6, 0, -6);
+      right.rotation.y = -0.35;
+      g.add(left, right);
+      placeModel('crate:color', 1.1, 4.6, -3.6, 0.4);
+      this.modeAnims.set(id, (t) => {
+        // every few seconds the right container falls from the sky and lands with a squash
+        const c = t % 6;
+        if (c < 0.5) {
+          const k = c / 0.5;
+          right.position.y = 14 * (1 - k * k);
+          right.scale.set(1, 1, 1);
+        } else {
+          right.position.y = 0;
+          const b = c - 0.5;
+          const sq = b < 0.35 ? Math.sin((b / 0.35) * Math.PI) * 0.12 * (1 - b / 0.35) : 0;
+          right.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
         }
       });
     }

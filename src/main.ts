@@ -244,6 +244,9 @@ function seg(el: HTMLElement, items: { id: string; label: string }[], current: s
 
 // ---------------------------------------------------------------- play tab
 
+/** The menu backdrop for a map (the container yard borrows the harbour scenery). */
+const backdropOf = (mapId: string) => (mapId === 'yard' ? 'hafen' : mapId);
+
 function renderPlay() {
   const q = save.quick;
   const list = $('playModes');
@@ -269,14 +272,17 @@ function renderPlay() {
     maps.appendChild(b);
   }
   seg($('playDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderPlay(); });
-  const map = mapById(q.map);
-  menu.setBackdrop(map.id);
-  $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
+  // modes with their own arena: the map picker does not apply
+  const map = mapById(mode.map ?? q.map);
+  document.body.classList.toggle('fixed-map', !!mode.map);
+  menu.setBackdrop(backdropOf(map.id));
+  $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   menu.setMode(mode.id);
   $('playModeName').textContent = mode.name;
-  $('playModeDesc').textContent = `${mode.desc} · ${mapById(q.map).name}`;
-  $('playWeapon').textContent = `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;
+  $('playModeDesc').textContent = `${mode.desc} · ${map.name}`;
+  // Container Clash hands everyone the same random gun each round
+  $('playWeapon').textContent = mode.id === 'yard' ? 'Random gun every round' : `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;
   const start = $('playStart') as HTMLButtonElement;
   start.disabled = false;
   start.textContent = 'Play';
@@ -287,8 +293,8 @@ function renderPlay() {
       const st = party.state.settings;
       const hm = MODES.find((m) => m.id === st.mode) ?? MODES[0];
       $('playModeName').textContent = hm.name;
-      $('playModeDesc').textContent = `${hm.desc} · ${mapById(st.map).name}`;
-      menu.setBackdrop(st.map);
+      $('playModeDesc').textContent = `${hm.desc} · ${mapById(hm.map ?? st.map).name}`;
+      menu.setBackdrop(backdropOf(hm.map ?? st.map));
       menu.setMode(hm.id);
       start.disabled = true;
       start.textContent = party.state.inMatch ? 'Match running…' : 'Waiting for host';
@@ -308,7 +314,8 @@ $('playStart').addEventListener('click', () => {
     }
     syncParty();
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
-    const info = party.start(names, createMode(q.mode).botWeapons ?? WEAPONS.map((w) => w.id));
+    const pm = createMode(q.mode);
+    const info = party.start(names, pm.botWeapons ?? WEAPONS.map((w) => w.id), pm.teamSizes?.[0] ?? 3);
     if (info) startPartyMatch(info);
     return;
   }
@@ -1086,7 +1093,7 @@ function playIntro(g: Game, opts: MatchOptions, mission: Mission | null) {
   hud.hide();
   const mode = MODES.find((m) => m.id === opts.mode);
   $('miMode').textContent = mission ? `Mission · ${mission.name}` : mode?.name ?? '';
-  $('miMap').textContent = mapById(opts.map).name;
+  $('miMap').textContent = mapById(mode?.map ?? opts.map).name;
   const names = (team: 0 | 1) => g.actors.filter((a) => a.team === team)
     .map((a) => `<span class="${a.isPlayer ? 'me' : ''}">${esc(a.name)}</span>`).join('');
   $('miBlue').innerHTML = names(0);

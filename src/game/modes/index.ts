@@ -7,6 +7,7 @@ import { weaponById } from '../weapons';
 import { randomLook } from '../looks';
 import { PoisonGas } from '../gas';
 import { TILE } from '../map';
+import { generateYard } from './yard';
 
 export interface ModeInfo {
   id: string;
@@ -15,6 +16,8 @@ export interface ModeInfo {
   icon: string;
   /** false = still being built */
   ready: boolean;
+  /** the mode always plays on this map (the map picker does not apply) */
+  map?: string;
 }
 
 export const MODES: ModeInfo[] = [
@@ -22,6 +25,7 @@ export const MODES: ModeInfo[] = [
   { id: 'flag', name: 'Capture the Flag', desc: 'Steal the red flag · 3 captures', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zone Control', desc: 'Hold the zone in the middle · 100 points', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Gun Game', desc: 'A new weapon every 2 kills', icon: '🔫', ready: true },
+  { id: 'yard', name: 'Container Clash', desc: '2 vs 2 rounds · new yard and gun each round', icon: '📦', ready: true, map: 'yard' },
   { id: 'last', name: 'Showdown', desc: '6 duos · power cubes · poison gas', icon: '☠️', ready: true },
   { id: 'sabotage', name: 'Sabotage', desc: 'Plant or defuse the bomb', icon: '💣', ready: false },
   { id: 'gold', name: 'Gold Rush', desc: 'Collect and hold 10 gold blocks', icon: '🟨', ready: false },
@@ -426,6 +430,149 @@ class GunLadder implements GameMode {
 
   canRespawn(): boolean {
     return true;
+  }
+}
+
+// ------------------------------------------------------------------ Container Clash
+
+/** one gun per round, the same for everyone */
+const YARD_GUNS = ['battle', 'rifle', 'sniper', 'autoshot', 'smg', 'revolver', 'burstrifle', 'shotgun', 'marksman', 'double', 'stinger', 'drum'];
+const ROUND_TIME = 75;
+const PREP_TIME = 3;
+const POST_TIME = 3;
+const MAX_ROUNDS = 11;
+type Phase = 'prep' | 'fight' | 'post';
+
+/**
+ * 2 vs 2 in rounds, no respawns: wipe the other duo to win the round, first to 5.
+ * Every round the containers land somewhere new and both teams get the same random gun.
+ */
+class ContainerClash implements GameMode {
+  readonly name = 'Container Clash';
+  readonly teamSizes: [number, number] = [2, 2];
+  readonly healthPairs = 0;
+  readonly armorPairs = 0;
+  readonly target = 5;
+  scores: [number, number] = [0, 0];
+  timeLeft = ROUND_TIME;
+  round = 0;
+  phase: Phase = 'prep';
+  private phaseT = 0;
+  private seed = 0;
+  private layoutSeed = -1;
+  private guns: string[] = [];
+  private gunName = '';
+  private roundWinner: -1 | 0 | 1 = -1;
+  private lastCount = 0;
+
+  get goalText(): string {
+    return `Round ${this.round} · ${this.gunName} round · first to ${this.target}`;
+  }
+
+  init(g: Game): void {
+    // seeded in a friends match, so a friend's device starts with the same yard and gun
+    this.seed = (Math.random() * 2 ** 31) | 0;
+    this.guns = [...YARD_GUNS].sort(() => Math.random() - 0.5);
+    this.startRound(g, true);
+  }
+
+  private startRound(g: Game, first = false): void {
+    this.round++;
+    this.phase = 'prep';
+    this.phaseT = first ? PREP_TIME + 1 : PREP_TIME;
+    this.timeLeft = ROUND_TIME;
+    this.applyLayout(g, (this.seed + this.round * 7919) >>> 0);
+    const def = weaponById(this.guns[(this.round - 1) % this.guns.length]);
+    this.gunName = def.name;
+    for (const a of g.actors) g.setWeapon(a, def, 1);
+    g.respawnAll();
+    for (const a of g.actors) a.grenades = 1;
+    g.frozen = true;
+    this.lastCount = 0;
+  }
+
+  private applyLayout(g: Game, seed: number): void {
+    if (seed === this.layoutSeed) return;
+    this.layoutSeed = seed;
+    g.setLayout(generateYard(g.map, seed));
+  }
+
+  onKill(): void {}
+
+  update(g: Game, dt: number): void {
+    this.phaseT -= dt;
+    if (this.phase === 'prep') {
+      // 3, 2, 1 ... while the containers land
+      const n = Math.ceil(this.phaseT);
+      if (n !== this.lastCount && n > 0 && n <= 3) {
+        this.lastCount = n;
+        g.announce(String(n), `Round ${this.round} · ${this.gunName} round`, 'none');
+      }
+      if (this.phaseT <= 0) {
+        this.phase = 'fight';
+        g.frozen = false;
+        g.announce('Fight!', `${this.gunName} round`, 'chime');
+      }
+      return;
+    }
+    if (this.phase === 'post') {
+      if (this.phaseT <= 0 && !this.over) this.startRound(g);
+      return;
+    }
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    const alive = [0, 1].map((t) => g.actors.filter((a) => a.team === t && a.alive));
+    if (alive[0].length && alive[1].length && this.timeLeft > 0) return;
+    let w: -1 | 0 | 1;
+    if (!alive[0].length || !alive[1].length) w = alive[0].length ? 0 : alive[1].length ? 1 : -1;
+    else {
+      // time is up: more fighters standing wins, then more health left
+      const hp = alive.map((l) => l.reduce((s, a) => s + a.hp, 0));
+      w = alive[0].length !== alive[1].length ? (alive[0].length > alive[1].length ? 0 : 1) : hp[0] === hp[1] ? -1 : hp[0] > hp[1] ? 0 : 1;
+    }
+    this.endRound(g, w);
+  }
+
+  private endRound(g: Game, w: -1 | 0 | 1): void {
+    this.roundWinner = w;
+    if (w !== -1) this.scores[w]++;
+    this.phase = 'post';
+    this.phaseT = POST_TIME;
+    if (this.over) return;
+    const score = `${this.scores[0]} : ${this.scores[1]}`;
+    if (w === 0) g.announce('Round won!', score, 'capture');
+    else if (w === 1) g.announce('Round lost', score, 'lost');
+    else g.announce('Draw', score, 'none');
+  }
+
+  get over(): boolean {
+    return this.scores[0] >= this.target || this.scores[1] >= this.target ||
+      (this.round >= MAX_ROUNDS && this.phase === 'post');
+  }
+
+  winner() {
+    return compare(this.scores);
+  }
+
+  botGoal(): THREE.Vector3 | null {
+    return null;
+  }
+
+  /** dead stays dead until the next round */
+  canRespawn(): boolean {
+    return false;
+  }
+
+  netWrite(): unknown {
+    return [this.round, this.layoutSeed, ['prep', 'fight', 'post'].indexOf(this.phase), this.roundWinner];
+  }
+
+  netRead(g: Game, s: unknown): void {
+    const [round, seed, phase] = s as [number, number, number, number];
+    this.round = round;
+    this.applyLayout(g, seed);
+    this.phase = (['prep', 'fight', 'post'] as const)[phase] ?? 'fight';
+    g.frozen = this.phase === 'prep';
+    this.gunName = g.player.weapon.def.name;
   }
 }
 
@@ -844,6 +991,7 @@ export function createMode(id: string, mission?: unknown): GameMode {
     case 'zone': return new ZoneControl();
     case 'ladder': return new GunLadder();
     case 'last': return new Showdown();
+    case 'yard': return new ContainerClash();
     case 'mission': return new MissionMode(mission as MissionSpec);
     default: return new TeamDeathmatch();
   }

@@ -7,7 +7,8 @@ import { Effects } from './effects';
 import { Input } from './input';
 import { Sfx } from './audio';
 import { Hud } from '../ui/hud';
-import { GameMode, createMode } from './modes';
+import { GameMode, MODES, createMode } from './modes';
+import type { LayoutPiece } from './map';
 import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
 import { mapById } from './maps';
 import { Pickup, PickupKind, animatePickup, buildPickupMesh, showRespawn } from './pickups';
@@ -190,6 +191,8 @@ export class Game {
   private settings: GameSettings = { shake: true, damageNumbers: true, minimap: true, shadows: true };
   private sun!: THREE.DirectionalLight;
   private minimap: Minimap | null = null;
+  /** round modes: nobody moves or shoots yet (countdown before a round) */
+  frozen = false;
   private vfx: Vfx;
   private grenades: Grenade[] = [];
   private beams: { mesh: THREE.Mesh; t: number }[] = [];
@@ -234,7 +237,8 @@ export class Game {
     const unseed = opts.seed !== undefined ? seedRandom(opts.seed) : null;
     this.difficulty = DIFFICULTIES.find((d) => d.id === opts.difficulty) ?? DIFFICULTIES[1];
     this.campaign = !!opts.campaign;
-    this.map = new GameMap(mapById(opts.map));
+    // some modes bring their own arena (Container Clash: the yard)
+    this.map = new GameMap(mapById(MODES.find((m) => m.id === opts.mode)?.map ?? opts.map));
     this.mode = createMode(opts.mode, opts.mission);
     if (opts.settings) this.settings = { ...opts.settings };
     this.difficultyId = this.difficulty.id;
@@ -380,6 +384,7 @@ export class Game {
     this.updatePickups();
     this.map.updateBushes(this.time, dt, this.actors, this.player);
     this.map.updateCrates(this.time, dt);
+    this.map.updateLayout(this.time);
     this.map.updateScenery(this.time, dt);
     if (this.map.powerBoxes.size) this.map.updatePowerBoxes(dt, this.time, this.camera);
     this.updateGrenades(dt);
@@ -535,6 +540,11 @@ export class Game {
     if (a.brain) {
       a.brain.update(dt, now, this);
       this.mode.botAssist?.(this, a);
+    }
+    if (this.frozen) {
+      a.move.set(0, 0);
+      a.wantFire = a.wantSuper = a.wantGrenade = false;
+      a.burstLeft = 0;
     }
     a.jumpCooldown = Math.max(0, a.jumpCooldown - dt);
     if (a.jump) {
@@ -1441,14 +1451,42 @@ export class Game {
     if (v.hp <= 0) this.kill(v, null);
   }
 
-  /** Swap a character's weapon (used by game modes). */
-  setWeapon(a: Actor, def: WeaponDef): void {
-    a.weapon = new WeaponState(def, a.isPlayer ? a.weapon.level : 1);
+  /** Swap a character's weapon (used by game modes); `level` forces an upgrade level (fair rounds). */
+  setWeapon(a: Actor, def: WeaponDef, level?: number): void {
+    a.weapon = new WeaponState(def, level ?? (a.isPlayer ? a.weapon.level : 1));
     a.loadout = [a.weapon];
     a.slot = 0;
     a.burstLeft = 0;
     a.model.setWeapon(def, a.isPlayer ? this.skins[def.id] : undefined);
     if (a.isPlayer) this.hud.setLoadout([def], 0);
+  }
+
+  /** Round modes: everyone back to the spawns with full health, shots in flight are gone. */
+  respawnAll(): void {
+    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles = [];
+    for (const g of this.grenades) this.scene.remove(g.mesh, g.warn);
+    this.grenades = [];
+    for (const a of this.actors) {
+      a.alive = false;
+      a.dash = null;
+      a.jump = null;
+      a.superCharge = 0;
+      a.power = 0;
+    }
+    for (const a of this.actors) this.respawn(a, true);
+  }
+
+  /** Round modes: a new set of containers drops into the arena. */
+  setLayout(pieces: LayoutPiece[]): void {
+    this.map.onLand ??= (pos, big) => {
+      this.vfx.smoke(pos, big ? 1.4 : 0.8, big ? 10 : 5);
+      this.addShake(big ? 0.12 : 0.05);
+      if (big) this.sfx.land();
+    };
+    this.map.setLayout(this.scene, pieces, this.time);
+    this.minimap?.rebake();
+    for (const a of this.actors) a.brain?.reset();
   }
 
   announce(title: string, sub: string, sound: Sound = 'chime'): void {
@@ -1910,19 +1948,19 @@ export class Game {
         a.facing = m.f;
         break;
       case 'shot': {
-        if (!a.alive || this.endTimer >= 0) return;
+        if (!a.alive || this.endTimer >= 0 || this.frozen) return;
         const w = a.loadout.find((x) => x.def.id === m.w) ?? a.weapon;
         this.volley(a, m.x, m.z, m.an.slice(0, 12), w.def, this.shotDamage(a, w));
         this.net!.send({ t: 'shot', a: this.actors.indexOf(a), x: m.x, z: m.z, an: m.an, w: w.def.id }, { except: from });
         break;
       }
       case 'super':
-        if (!a.alive || a.superCharge < 0.95) return;
+        if (!a.alive || a.superCharge < 0.95 || this.frozen) return;
         a.facing = m.f;
         this.useSuper(a, now);
         break;
       case 'gren':
-        if (!a.alive || a.grenades <= 0 || now < a.grenadeReadyAt - 0.5) return;
+        if (!a.alive || a.grenades <= 0 || now < a.grenadeReadyAt - 0.5 || this.frozen) return;
         a.grenadeReadyAt = now + 2;
         a.grenades--;
         this.lob(a, new THREE.Vector3(m.x, 0, m.z), 0.26, 3.8, 95);

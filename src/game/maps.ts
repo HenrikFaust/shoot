@@ -357,4 +357,38 @@ export const RANGE_MAP: MapDef = {
   ],
 };
 
-export const mapById = (id: string): MapDef => (id === 'range' ? RANGE_MAP : MAPS.find((m) => m.id === id) ?? MAPS[0]);
+/**
+ * Walled concrete yard for Container Clash (not in the map list): only fixed huts and barrels,
+ * the containers are dropped in new every round (see modes/yard.ts).
+ */
+export const YARD_MAP: MapDef = {
+  id: 'yard',
+  name: 'Container Yard',
+  desc: 'Concrete yard by the sea · containers move every round',
+  preview: 'linear-gradient(135deg, #8a93a6, #3d8bff)',
+  theme: {
+    sky: 0xbfe3ff, ground: 0x8a8f9c, floorA: '#9aa1ad', floorB: '#8f96a3',
+    wall: [0.1, 0.32, 0.84], crate: 0xc98a4b, tree: 'palm', containers: [0xff7a2f, 0x2f7fe0, 0xffb020],
+    outside: 'water', water: 0x2c6fb8, cliff: 0x9aa1ad,
+  },
+  half: [
+    '##############',
+    '#....b........',
+    '#.##..........',
+    '#.##..........',
+    '#.............',
+    '#.............',
+    '#.............',
+    '#AA...........',
+    '#AA...........',
+    '#.............',
+    '#.............',
+    '#.............',
+    '#.##..........',
+    '#.##..........',
+    '#....b........',
+    '##############',
+  ],
+};
+
+export const mapById = (id: string): MapDef => (id === 'range' ? RANGE_MAP : id === 'yard' ? YARD_MAP : MAPS.find((m) => m.id === id) ?? MAPS[0]);
