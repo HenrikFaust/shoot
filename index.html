@@ -68,6 +68,7 @@
             <button class="profile-chip" id="profileBtn"><span class="pc-av" id="pcAvatar">P</span><span class="pc-name" id="pcName">Player</span><span class="pc-tier" id="pcTier">1</span></button>
             <span class="chip-s">Rank <b class="cRank">1</b></span>
             <span class="chip-s money">$ <b class="cMoney">0</b></span>
+            <button class="iconbtn friends-btn" id="friendsBtn" aria-label="Friends">👥<b id="friendsBadge" class="hidden"></b></button>
             <button class="iconbtn" id="settingsBtn" aria-label="Settings">⚙</button>
           </div>
         </header>
@@ -221,6 +222,15 @@
           <button class="cta" id="profileClose">DONE</button>
         </div>
       </div>
+
+      <div id="friends" class="screen dim hidden">
+        <div class="panel friends">
+          <h1>FRIENDS</h1>
+          <div id="friendsBody"></div>
+          <button class="cta" id="friendsClose">DONE</button>
+        </div>
+      </div>
+      <div id="inviteCard" class="hidden"></div>
 
       <div id="settings" class="screen dim hidden">
         <div class="panel settings">

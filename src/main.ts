@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { Game, MatchOptions, MatchResult } from './game/Game';
+import { BOT_NAMES, Game, MatchOptions, MatchResult } from './game/Game';
 import { Input } from './game/input';
 import { Sfx } from './game/audio';
 import { Hud } from './ui/hud';
@@ -14,7 +14,11 @@ import { mapThumb, renderMapThumbs } from './ui/mapThumbs';
 import { DIFFICULTIES } from './game/bot';
 import { CLASSES, WEAPONS, WeaponClass, dps, levelStats, slotOf, weaponById } from './game/weapons';
 import { MAPS, mapById } from './game/maps';
-import { MODES } from './game/modes';
+import { MODES, createMode } from './game/modes';
+import { BroadcastRoom } from './net/link';
+import { Member, PARTY_MODES, Party, StartInfo } from './net/party';
+import type { NetPort } from './net/protocol';
+import { Social } from './net/social';
 import { loadSave, rankInfo, writeSave } from './save';
 import { ACCESSORIES, COSTUMES, FACES, HAIR_COLORS, HATS, Look, PANTS_COLORS, SKIN_TONES } from './game/looks';
 import { measureViewport, toLocal, viewport } from './viewport';
@@ -33,7 +37,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** home = Spielen tab; the shell (top tabs) is visible on every screen but the weapon showroom */
 type Screen = 'home' | 'campaign' | 'armory' | 'skins' | 'pass' | 'weaponPage';
 const PANES: Screen[] = ['home', 'campaign', 'armory', 'skins', 'pass'];
-const MODALS = ['pause', 'end', 'settings', 'profile'];
+const MODALS = ['pause', 'end', 'settings', 'profile', 'friends'];
 
 // ---------------------------------------------------------------- setup
 
@@ -273,12 +277,154 @@ function renderPlay() {
   $('playModeName').textContent = mode.name;
   $('playModeDesc').textContent = `${mode.desc} · ${mapById(q.map).name}`;
   $('playWeapon').textContent = `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;
+  const start = $('playStart') as HTMLButtonElement;
+  start.disabled = false;
+  start.textContent = 'Play';
+  if (party) {
+    syncParty();
+    if (!party.isHost) {
+      // a friend sees what the host picked
+      const st = party.state.settings;
+      const hm = MODES.find((m) => m.id === st.mode) ?? MODES[0];
+      $('playModeName').textContent = hm.name;
+      $('playModeDesc').textContent = `${hm.desc} · ${mapById(st.map).name}`;
+      menu.setBackdrop(st.map);
+      menu.setMode(hm.id);
+      start.disabled = true;
+      start.textContent = party.state.inMatch ? 'Match running…' : 'Waiting for host';
+    } else if (party.state.members.length > 1) {
+      start.textContent = 'Play together';
+    }
+  }
 }
 
 $('playStart').addEventListener('click', () => {
   const q = save.quick;
+  if (party && party.state.members.length > 1) {
+    if (!party.isHost) return;
+    if (!PARTY_MODES.includes(q.mode)) {
+      toast(`${MODES.find((m) => m.id === q.mode)?.name ?? 'This mode'} can't be played with friends yet`);
+      return;
+    }
+    syncParty();
+    const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+    const info = party.start(names, createMode(q.mode).botWeapons ?? WEAPONS.map((w) => w.id));
+    if (info) startPartyMatch(info);
+    return;
+  }
   startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon, secondary: q.secondary }, null);
 });
+
+// ---------------------------------------------------------------- friends party
+
+let party: Party | null = null;
+
+function toast(text: string) {
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+}
+
+function partyMe(): Member {
+  return { id: social.user?.id ?? '', name: social.user?.name ?? prog.name, look: save.look, weapon: save.quick.weapon, secondary: save.quick.secondary };
+}
+
+let sentMe = '';
+let sentSettings = '';
+/** Keep the party up to date with my weapons and (as host) the chosen mode and map. */
+function syncParty() {
+  if (!party) return;
+  const me = partyMe();
+  const key = JSON.stringify([me.name, me.look, me.weapon, me.secondary]);
+  if (key !== sentMe) {
+    sentMe = key;
+    party.updateMe({ name: me.name, look: me.look, weapon: me.weapon, secondary: me.secondary });
+  }
+  if (party.isHost) {
+    const q = save.quick;
+    const st = JSON.stringify([q.mode, q.map, q.difficulty]);
+    if (st !== sentSettings) {
+      sentSettings = st;
+      party.setSettings({ mode: q.mode, map: q.map, difficulty: q.difficulty });
+    }
+  }
+}
+
+function attachParty(p: Party) {
+  party = p;
+  sentMe = '';
+  sentSettings = '';
+  p.onChange = () => {
+    renderParty();
+    if (screen === 'home' && !game) renderPlay();
+    social.setStatus(p.hostId, p.state.inMatch);
+    renderFriends();
+  };
+  p.onGame = (m, from) => game?.onNet(m, from);
+  p.onStart = (info) => startPartyMatch(info);
+  p.onPeerGone = (id) => game?.dropPeer(id);
+  p.onClosed = (why) => {
+    if (party === p) party = null;
+    social.setStatus(null, false);
+    renderFriends();
+    if (why) toast(why);
+    // the host is gone: nothing will move any more
+    if (game?.isClient && $('end').classList.contains('hidden')) leaveMatch();
+    renderParty();
+    if (screen === 'home' && !game) renderPlay();
+  };
+  syncParty();
+  renderParty();
+  renderPlay();
+  social.setStatus(p.hostId, false);
+}
+
+function startPartyMatch(info: StartInfo) {
+  if (!party) return;
+  const idx = info.roster.findIndex((r) => r.peer === party!.myId);
+  if (idx < 0) return;
+  const r = info.roster[idx];
+  const s = info.settings;
+  startMatch({
+    mode: s.mode, map: s.map, difficulty: s.difficulty, weapon: r.weapon, secondary: r.secondary,
+    roster: info.roster, localIndex: idx, seed: info.seed,
+  }, null, 'home', party.port());
+}
+
+/** The strip of party members on the Play screen. */
+function renderParty() {
+  let el = document.getElementById('partyBar');
+  if (!party) {
+    el?.remove();
+    document.body.classList.remove('in-party');
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'partyBar';
+    $('pane-home').appendChild(el);
+  }
+  document.body.classList.add('in-party');
+  const p = party;
+  const members = p.state.members.map((m) => {
+    const on = p.connected(m.id);
+    const host = m.id === p.state.host;
+    return `<div class="pm${on ? ' on' : ''}"><span class="pm-av">${esc((m.name[0] ?? '?').toUpperCase())}</span>` +
+      `<span class="pm-name">${esc(m.name)}${m.id === p.myId ? ' <i>(you)</i>' : ''}</span>${host ? '<b class="pm-host">HOST</b>' : ''}</div>`;
+  }).join('');
+  el.innerHTML = `<div class="pb-head"><span>Party ${p.state.members.length}/4</span><button class="pb-leave" id="partyLeave">Leave</button></div>${members}`;
+  $('partyLeave').onclick = () => {
+    sfx.ui();
+    p.leave();
+  };
+}
 
 // ---------------------------------------------------------------- campaign tab
 
@@ -895,7 +1041,7 @@ function renderWeaponPage() {
 
 // ---------------------------------------------------------------- match
 
-function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Screen) {
+function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Screen, net?: NetPort) {
   sfx.unlock();
   sfx.ui();
   game?.dispose();
@@ -906,7 +1052,7 @@ function startMatch(opts: MatchOptions, mission: Mission | null, returnTo?: Scre
   for (const m of MODALS) $(m).classList.add('hidden');
   hud.show();
   lastMatch = { opts, mission, returnTo };
-  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look, weaponSkins: prog.weaponSkins, playerName: prog.name === 'Player' ? undefined : prog.name }, onEnd);
+  game = new Game(renderer, input, hud, sfx, { ...opts, settings, look: save.look, weaponSkins: prog.weaponSkins, playerName: prog.name === 'Player' ? undefined : prog.name }, onEnd, net ?? null);
   if (opts.mode !== 'range') playIntro(game, opts, mission);
   game.renderFn = (s, c, d) => {
     postfx.focus = 0;
@@ -966,6 +1112,7 @@ function playIntro(g: Game, opts: MatchOptions, mission: Mission | null) {
 
 function onEnd(r: MatchResult) {
   const mission = lastMatch?.mission ?? null;
+  if (party?.isHost && game?.net) party.setInMatch(false);
   // pass XP, stats and daily quests for every real match
   if (lastMatch && lastMatch.opts.mode !== 'range') {
     const mp = applyMatch(prog, {
@@ -1061,6 +1208,12 @@ function countUp(el: HTMLElement, to: number) {
 }
 
 function leaveMatch() {
+  // walking out of a running friends match: the host ends it for everyone, a friend hands over to a bot
+  if (game?.net && $('end').classList.contains('hidden')) {
+    if (game.isClient) game.net.send({ t: 'quit' });
+    else game.net.send({ t: 'end', w: -1 });
+  }
+  if (party?.isHost) party.setInMatch(false);
   $('end').classList.remove('podium');
   game?.dispose();
   game = null;
@@ -1070,7 +1223,8 @@ function leaveMatch() {
 
 function setPaused(p: boolean) {
   if (!game) return;
-  game.paused = p;
+  // friends match: the menu opens, but the match keeps running for everyone
+  if (!game.net) game.paused = p;
   input.reset();
   $('pause').classList.toggle('hidden', !p);
   if (p) popIn('pause');
@@ -1085,7 +1239,7 @@ $('resumeBtn').addEventListener('click', () => setPaused(false));
 $('quitBtn').addEventListener('click', leaveMatch);
 $('menuBtn').addEventListener('click', leaveMatch);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game && !game.paused && !introRunning && $('end').classList.contains('hidden')) setPaused(true);
+  if (document.hidden && game && !game.net && !game.paused && !introRunning && $('end').classList.contains('hidden')) setPaused(true);
 });
 
 // ---------------------------------------------------------------- loop
@@ -1111,7 +1265,166 @@ function tick(t: number) {
 }
 requestAnimationFrame(tick);
 
+// ---------------------------------------------------------------- friends
+
+const social = new Social();
+let friendsMode: 'signup' | 'login' = 'signup';
+let friendsMsg = '';
+
+social.onChange = () => {
+  renderFriends();
+  renderFriendsBadge();
+};
+social.onInvite = (from, host) => showInvite(from.name, host);
+void social.init().then(renderFriendsBadge);
+
+function renderFriendsBadge() {
+  const b = $('friendsBadge');
+  const incoming = social.friends.filter((f) => f.status === 'incoming').length;
+  const online = social.friends.filter((f) => f.status === 'accepted' && f.online).length;
+  b.classList.toggle('hidden', !incoming && !online);
+  b.className = incoming ? 'alert' : online ? 'online' : 'hidden';
+  b.textContent = incoming ? String(incoming) : String(online);
+}
+
+/** Open your own party (if needed) and invite a friend into it. */
+function inviteFriend(id: string, name: string) {
+  if (!social.user) return;
+  if (party && !party.isHost) {
+    toast('Only the party host can invite');
+    return;
+  }
+  if (!party) {
+    const q = save.quick;
+    attachParty(Party.host(social.room(social.user.id), partyMe(), { mode: q.mode, map: q.map, difficulty: q.difficulty }));
+  }
+  social.invite(id, party!.hostId);
+  toast(`Invite sent to ${name}`);
+}
+
+function joinParty(hostId: string) {
+  if (!social.user || party?.hostId === hostId) return;
+  party?.leave();
+  attachParty(Party.join(social.room(hostId), partyMe(), hostId));
+  $('friends').classList.add('hidden');
+  go('home');
+}
+
+let inviteTimer = 0;
+function showInvite(name: string, hostId: string) {
+  const card = $('inviteCard');
+  card.innerHTML = `<span class="iv-icon">🎮</span><div class="iv-text"><b>${esc(name)}</b><small>invites you to play</small></div>` +
+    '<button class="iv-join" id="ivJoin">JOIN</button><button class="iv-no" id="ivNo" aria-label="Dismiss">✕</button>';
+  card.classList.remove('hidden');
+  sfx.select();
+  const hide = () => card.classList.add('hidden');
+  $('ivJoin').onclick = () => {
+    hide();
+    if (game) {
+      toast('Finish your match first');
+      return;
+    }
+    sfx.ui();
+    joinParty(hostId);
+  };
+  $('ivNo').onclick = () => { sfx.ui(); hide(); };
+  window.clearTimeout(inviteTimer);
+  inviteTimer = window.setTimeout(hide, 25000);
+}
+
+function renderFriends() {
+  const body = $('friendsBody');
+  if (!body || $('friends').classList.contains('hidden')) return;
+  if (!social.enabled) {
+    body.innerHTML = '<p class="fr-note">Online friends are not switched on yet.</p>';
+    return;
+  }
+  const msg = friendsMsg ? `<div class="fr-msg">${esc(friendsMsg)}</div>` : '';
+  if (!social.user) {
+    const signup = friendsMode === 'signup';
+    body.innerHTML = `<div class="seg-s fr-tabs"><button class="${signup ? 'on' : ''}" data-fm="signup">Create account</button><button class="${signup ? '' : 'on'}" data-fm="login">Log in</button></div>` +
+      `<p class="fr-note">${signup ? 'Pick a name your friends can find you by.' : 'Welcome back!'}</p>` +
+      '<input class="fr-in" id="frName" maxlength="14" placeholder="Name" autocomplete="username" spellcheck="false">' +
+      `<input class="fr-in" id="frPass" type="password" placeholder="Password" autocomplete="${signup ? 'new-password' : 'current-password'}">` +
+      `${msg}<button class="btn fr-go" id="frGo">${signup ? 'Create account' : 'Log in'}</button>`;
+    body.querySelectorAll<HTMLButtonElement>('[data-fm]').forEach((b) => (b.onclick = () => {
+      friendsMode = b.dataset.fm as 'signup' | 'login';
+      friendsMsg = '';
+      renderFriends();
+    }));
+    const go = async () => {
+      const name = ($('frName') as HTMLInputElement).value, pass = ($('frPass') as HTMLInputElement).value;
+      ($('frGo') as HTMLButtonElement).disabled = true;
+      friendsMsg = (await (friendsMode === 'signup' ? social.signUp(name, pass) : social.signIn(name, pass))) ?? '';
+      renderFriends();
+      if (!friendsMsg) sfx.select();
+    };
+    $('frGo').onclick = () => void go();
+    $('frPass').onkeydown = (e) => { if (e.key === 'Enter') void go(); };
+    return;
+  }
+  const row = (f: typeof social.friends[number], extra: string) =>
+    `<div class="fr-row"><span class="fr-dot${f.online ? ' on' : ''}"></span><span class="fr-name">${esc(f.name)}<small>${extra}</small></span>`;
+  const accepted = social.friends.filter((f) => f.status === 'accepted').sort((a, b) => Number(b.online) - Number(a.online));
+  const incoming = social.friends.filter((f) => f.status === 'incoming');
+  const outgoing = social.friends.filter((f) => f.status === 'outgoing');
+  const inMyParty = (id: string) => !!party?.state.members.some((m) => m.id === id);
+  const friendRow = (f: typeof accepted[number]) => {
+    const state = !f.online ? 'Offline' : f.inMatch ? 'In a match' : inMyParty(f.id) ? 'In your party' : f.party ? 'In a party' : 'Online';
+    let btn = '';
+    if (f.online && !inMyParty(f.id)) {
+      btn = f.party && f.party !== social.user!.id && !f.inMatch
+        ? `<button class="btn fr-act" data-join="${f.party}">Join</button>`
+        : `<button class="btn fr-act" data-invite="${f.id}" data-name="${esc(f.name)}">Invite</button>`;
+    }
+    return `${row(f, state)}${btn}<button class="fr-x" data-remove="${f.id}" aria-label="Remove">✕</button></div>`;
+  };
+  body.innerHTML = `<div class="fr-me">You are <b>${esc(social.user.name)}</b><button class="fr-out" id="frOut">Log out</button></div>` +
+    '<div class="fr-add"><input class="fr-in" id="frAdd" maxlength="14" placeholder="Friend\'s name" spellcheck="false"><button class="btn" id="frAddGo">Add</button></div>' + msg +
+    (incoming.length ? `<div class="lbl">Requests</div>${incoming.map((f) => `${row(f, 'wants to be friends')}<button class="btn ok fr-act" data-accept="${f.id}">Accept</button><button class="fr-x" data-remove="${f.id}" aria-label="Decline">✕</button></div>`).join('')}` : '') +
+    `<div class="lbl">Friends</div>${accepted.length ? accepted.map(friendRow).join('') : '<p class="fr-note">No friends yet. Add someone by their name.</p>'}` +
+    (outgoing.length ? `<div class="lbl">Sent</div>${outgoing.map((f) => `${row(f, 'request sent')}<button class="fr-x" data-remove="${f.id}" aria-label="Cancel">✕</button></div>`).join('')}` : '');
+  const add = async () => {
+    const v = ($('frAdd') as HTMLInputElement).value;
+    if (!v.trim()) return;
+    friendsMsg = (await social.addFriend(v)) ?? 'Request sent!';
+    renderFriends();
+  };
+  $('frAddGo').onclick = () => void add();
+  $('frAdd').onkeydown = (e) => { if (e.key === 'Enter') void add(); };
+  $('frOut').onclick = () => { party?.leave(); void social.signOut(); };
+  body.querySelectorAll<HTMLElement>('[data-invite]').forEach((b) => (b.onclick = () => { sfx.ui(); inviteFriend(b.dataset.invite!, b.dataset.name!); }));
+  body.querySelectorAll<HTMLElement>('[data-join]').forEach((b) => (b.onclick = () => { sfx.ui(); joinParty(b.dataset.join!); }));
+  body.querySelectorAll<HTMLElement>('[data-accept]').forEach((b) => (b.onclick = () => { sfx.ui(); void social.accept(b.dataset.accept!); }));
+  body.querySelectorAll<HTMLElement>('[data-remove]').forEach((b) => (b.onclick = () => { sfx.ui(); void social.remove(b.dataset.remove!); }));
+}
+
+$('friendsBtn').addEventListener('click', () => {
+  sfx.unlock();
+  sfx.ui();
+  friendsMsg = '';
+  $('friends').classList.remove('hidden');
+  popIn('friends');
+  renderFriends();
+  void social.refreshFriends();
+});
+$('friendsClose').addEventListener('click', () => { sfx.ui(); $('friends').classList.add('hidden'); });
+
 go('home');
+
+// dev: two tabs of the same browser play together without accounts: ?devparty=CODE (&host)
+{
+  const qs = new URLSearchParams(location.search);
+  const code = qs.get('devparty');
+  if (code) {
+    const host = qs.has('host');
+    const id = host ? `host-${code}` : `p-${Math.random().toString(36).slice(2, 8)}`;
+    const room = new BroadcastRoom(code, id);
+    const me = { ...partyMe(), id };
+    attachParty(host ? Party.host(room, me, { mode: save.quick.mode, map: save.quick.map, difficulty: save.quick.difficulty }) : Party.join(room, me, `host-${code}`));
+  }
+}
 
 // Debug hook for automated testing in the browser console.
 (window as unknown as { __shoot: () => Game | null }).__shoot = () => game;
+(window as unknown as { __party: () => Party | null }).__party = () => party;

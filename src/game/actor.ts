@@ -523,6 +523,14 @@ export class Actor {
   readonly hpBar: HpBar;
   brain: BotBrain | null = null;
   readonly look: Look;
+  /** friends match: party id of the friend steering this character from another device */
+  peer?: string;
+  /** a real person (you or a friend), not a bot */
+  human = false;
+  /** goes up on every respawn, so a friend's device knows when to teleport */
+  life = 0;
+  /** friends match: where the host last saw this character (smoothed towards on the friend's screen) */
+  netTo: { x: number; z: number; f: number; y: number } | null = null;
 
   constructor(public name: string, public team: 0 | 1, public isPlayer: boolean, weapon: WeaponDef, weaponLevel = 1, look?: Look) {
     this.weapon = new WeaponState(weapon, weaponLevel);

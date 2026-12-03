@@ -67,6 +67,12 @@ export interface GameMode {
   botAssist?(g: Game, a: Actor): void;
   /** Showdown: where your duo finished (1 = winner) */
   placement?(): number;
+  /** friends match: extra state the host sends (flags, zone owner) */
+  netWrite?(g: Game): unknown;
+  /** friends match: a friend's device takes over that state */
+  netRead?(g: Game, s: unknown): void;
+  /** friends match: per-frame visuals on a friend's device (mode.update does not run there) */
+  netAnimate?(g: Game): void;
 }
 
 const compare = (s: [number, number]): -1 | 0 | 1 => (s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1);
@@ -197,7 +203,7 @@ class CaptureFlag implements GameMode {
           const ownFlag = this.flags[c.team];
           if (ownFlag.atHome && c.pos.distanceTo(ownFlag.home) < 2.4) {
             this.scores[c.team]++;
-            if (c.isPlayer) g.stats.captures++;
+            g.creditCapture(c);
             this.resetFlag(f);
             g.announce(c.team === 0 ? 'CAPTURED!' : 'Red captured!', `${this.scores[0]} : ${this.scores[1]}`, c.team === 0 ? 'capture' : 'lost');
           }
@@ -208,7 +214,7 @@ class CaptureFlag implements GameMode {
           if (a.team !== f.team) {
             f.carrier = a;
             f.atHome = false;
-            if (a.isPlayer) g.announce('You have the flag!', 'Bring it to your base', 'grab');
+            if (a.human) g.announceFor(a, 'You have the flag!', 'Bring it to your base', 'grab');
             else if (f.team === 0) g.announce('Your flag was stolen!', 'Get it back', 'stolen');
             break;
           } else if (!f.atHome) {
@@ -220,10 +226,31 @@ class CaptureFlag implements GameMode {
         if (!f.atHome && !f.carrier && g.time - f.droppedAt > 20) this.resetFlag(f);
       }
       void own;
+    }
+    this.netAnimate(g);
+  }
+
+  netAnimate(g: Game): void {
+    for (const f of this.flags) {
+      if (f.carrier) f.pos.copy(f.carrier.pos);
       const y = f.carrier ? 1.2 : 0;
       f.mesh.position.set(f.pos.x + (f.carrier ? -0.3 : 0), y, f.pos.z);
       (f.mesh.userData.cloth as THREE.Mesh).rotation.y = Math.sin(g.time * 4 + f.team) * 0.25;
     }
+  }
+
+  netWrite(g: Game): unknown {
+    return this.flags.map((f) => [Math.round(f.pos.x * 100) / 100, Math.round(f.pos.z * 100) / 100, f.carrier ? g.actors.indexOf(f.carrier) : -1, f.atHome ? 1 : 0]);
+  }
+
+  netRead(g: Game, s: unknown): void {
+    (s as number[][]).forEach(([x, z, c, home], i) => {
+      const f = this.flags[i];
+      if (!f) return;
+      f.carrier = c >= 0 ? g.actors[c] ?? null : null;
+      f.atHome = home === 1;
+      if (!f.carrier) f.pos.set(x, 0, z);
+    });
   }
 
   get over(): boolean {
@@ -300,15 +327,29 @@ class ZoneControl implements GameMode {
     }
     const holder = n[0] > 0 && n[1] === 0 ? 0 : n[1] > 0 && n[0] === 0 ? 1 : -1;
     const contested = n[0] > 0 && n[1] > 0;
-    const color = holder === 0 ? 0x4f93ff : holder === 1 ? 0xff5a5a : contested ? 0xffd23f : 0xffffff;
-    (this.disc.material as THREE.MeshBasicMaterial).color.setHex(color);
-    (this.ring.material as THREE.MeshBasicMaterial).color.setHex(color);
-    this.ring.scale.setScalar(1 + Math.sin(g.time * 4) * 0.02);
+    this.color = holder === 0 ? 0x4f93ff : holder === 1 ? 0xff5a5a : contested ? 0xffd23f : 0xffffff;
+    this.netAnimate(g);
     this.acc += dt;
     while (this.acc >= 0.5) {
       this.acc -= 0.5;
       if (holder === 0 || holder === 1) this.scores[holder]++;
     }
+  }
+
+  private color = 0xffffff;
+
+  netAnimate(g: Game): void {
+    (this.disc.material as THREE.MeshBasicMaterial).color.setHex(this.color);
+    (this.ring.material as THREE.MeshBasicMaterial).color.setHex(this.color);
+    this.ring.scale.setScalar(1 + Math.sin(g.time * 4) * 0.02);
+  }
+
+  netWrite(): unknown {
+    return this.color;
+  }
+
+  netRead(_g: Game, s: unknown): void {
+    this.color = s as number;
   }
 
   get over(): boolean {
@@ -361,7 +402,7 @@ class GunLadder implements GameMode {
     }
     const def = weaponById(LADDER[st.lvl]);
     g.setWeapon(by, def);
-    if (by.isPlayer) g.announce('New weapon!', `${def.name} · tier ${st.lvl + 1}/${LADDER.length}`);
+    if (by.human) g.announceFor(by, 'New weapon!', `${def.name} · tier ${st.lvl + 1}/${LADDER.length}`);
     this.scores[by.team] = Math.max(this.scores[by.team], st.lvl + 1);
   }
 

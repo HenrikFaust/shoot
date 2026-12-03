@@ -15,6 +15,8 @@ import { Minimap } from '../ui/minimap';
 import type { Look } from './looks';
 import { Vfx } from './vfx';
 import { BestPlay, Recorder } from './replay';
+import type { ActorSnap, GameMsg, NetPort, RosterEntry, Snapshot } from '../net/protocol';
+import { seedRandom } from '../net/seed';
 
 export interface MatchOptions {
   mode: string;
@@ -42,6 +44,11 @@ export interface MatchOptions {
   playerName?: string;
   /** weapon id -> pass skin id for the player */
   weaponSkins?: Record<string, string>;
+  /** friends match: everyone in the same order on every device, plus which one is you */
+  roster?: RosterEntry[];
+  localIndex?: number;
+  /** friends match: same random numbers everywhere so map, bots and pickups match */
+  seed?: number;
 }
 
 export interface GameSettings {
@@ -53,6 +60,8 @@ export interface GameSettings {
   aimAssist?: number;
   vibrate?: boolean;
 }
+
+type Sound = 'chime' | 'grab' | 'stolen' | 'capture' | 'lost' | 'return' | 'none';
 
 const STREAK_NAMES: Record<number, string> = { 3: 'KILLING SPREE', 5: 'UNSTOPPABLE', 8: 'RAMPAGE', 12: 'LEGENDARY' };
 const MULTI_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'MEGA KILL'];
@@ -98,7 +107,7 @@ const BASE_SPEED = 7;
 const TEAM_SIZE = 3;
 const RESPAWN_TIME = 5;
 export const MONEY_PER_KILL = 10;
-const BOT_NAMES = [
+export const BOT_NAMES = [
   'Blocky', 'Pixel', 'Clunk', 'Voxel', 'Brick', 'Byte', 'Pebble', 'Rusty', 'Zappy', 'Cubo',
   'Noob42', 'Tetra', 'Bolt', 'Nugget', 'Turbo', 'Boomer', 'Chunk', 'Cuboid',
 ];
@@ -207,6 +216,9 @@ export class Game {
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GUN_Y);
   private v3 = new THREE.Vector3();
   private v2 = new THREE.Vector2();
+  /** friends match: the host's verdict, so every device shows the same result */
+  private netWinner: -1 | 0 | 1 | undefined;
+  private netAcc = 0;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -215,7 +227,9 @@ export class Game {
     private sfx: Sfx,
     opts: MatchOptions,
     private onEnd: (r: MatchResult) => void,
+    readonly net: NetPort | null = null,
   ) {
+    const unseed = opts.seed !== undefined ? seedRandom(opts.seed) : null;
     this.difficulty = DIFFICULTIES.find((d) => d.id === opts.difficulty) ?? DIFFICULTIES[1];
     this.campaign = !!opts.campaign;
     this.map = new GameMap(mapById(opts.map));
@@ -229,7 +243,23 @@ export class Game {
     const me = opts.playerName?.trim() || 'You';
     const names = shuffle(BOT_NAMES.filter((n) => n.toLowerCase() !== me.toLowerCase()));
     const sizes = this.mode.teamSizes ?? [opts.blue ?? TEAM_SIZE, opts.red ?? TEAM_SIZE];
-    for (let team = 0; team < 2; team++) {
+    if (opts.roster) {
+      // friends match: the host decided who plays what
+      opts.roster.forEach((r, i) => {
+        const local = i === (opts.localIndex ?? 0);
+        const a = new Actor(r.name, r.team, local, weaponById(r.weapon), 1, r.look);
+        a.human = r.human;
+        if (r.human) {
+          if (!local) a.peer = r.peer;
+          if (r.secondary && r.secondary !== r.weapon) a.loadout = [a.weapon, new WeaponState(weaponById(r.secondary), 1)];
+        } else {
+          a.brain = new BotBrain(a, this.difficulty);
+        }
+        this.actors.push(a);
+        this.scene.add(a.model.root, a.hpBar.root);
+      });
+    }
+    for (let team = 0; team < 2 && !opts.roster; team++) {
       for (let i = 0; i < sizes[team]; i++) {
         const isPlayer = team === 0 && i === 0;
         // every bot gets its own weapon, drawn from what suits the mode
@@ -249,14 +279,18 @@ export class Game {
         this.scene.add(a.model.root, a.hpBar.root);
       }
     }
-    this.player = this.actors[0];
-    this.skins = opts.weaponSkins ?? {};
-    this.player.model.setWeapon(this.player.weapon.def, this.skins[this.player.weapon.def.id]);
+    this.player = this.actors[opts.roster ? opts.localIndex ?? 0 : 0];
+    this.player.human = true;
     for (const a of this.actors) this.respawn(a, true);
     this.mode.init(this);
     this.placeHealthPacks(this.mode.healthPairs);
     this.placeArmor(this.mode.armorPairs ?? 0);
     if (this.mode.healthPairs > 0) this.placeExtras();
+    unseed?.();
+    this.skins = opts.weaponSkins ?? {};
+    this.player.model.setWeapon(this.player.weapon.def, this.skins[this.player.weapon.def.id]);
+    // a friend's device only shows what the host simulates: no bot thinking there
+    if (this.isClient) for (const a of this.actors) a.brain = null;
 
     this.playerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 0.95, 32),
@@ -331,8 +365,12 @@ export class Game {
     const now = this.time;
     this.handlePlayerInput(now, dtReal);
     this.updateAimGuide();
-    for (const a of this.actors) this.updateActor(a, dt, now);
-    this.separate();
+    for (const a of this.actors) {
+      if (this.isClient && a !== this.player) this.glide(a, dt);
+      else if (a.peer) this.updateRemote(a, dt, now);
+      else this.updateActor(a, dt, now);
+    }
+    if (!this.isClient) this.separate();
     this.updateVisibility();
     this.updateProjectiles(dt);
     this.updatePickups();
@@ -361,8 +399,11 @@ export class Game {
     this.playerRing.position.set(p.pos.x, 0.05, p.pos.z);
 
     if (this.endTimer < 0) {
-      this.mode.update(this, dt);
-      if (this.mode.over) this.startEnding();
+      if (this.isClient) this.mode.netAnimate?.(this);
+      else {
+        this.mode.update(this, dt);
+        if (this.mode.over) this.startEnding();
+      }
     } else {
       this.timeScale = Math.min(1, this.timeScale + dtReal * 0.5);
       this.endTimer -= dtReal;
@@ -370,6 +411,7 @@ export class Game {
     }
     this.updateHud(now);
     this.rec.record(this.time, this.actors);
+    if (this.net) this.netTick(dtReal);
   }
 
   // ---------------------------------------------------------------- player
@@ -483,7 +525,7 @@ export class Game {
   private updateActor(a: Actor, dt: number, now: number): void {
     if (a.weapon.update(now) && a.isPlayer) this.sfx.reloadDone();
     if (!a.alive) {
-      if (now >= a.respawnAt && this.endTimer < 0 && this.mode.canRespawn(this, a)) this.respawn(a, false);
+      if (!this.isClient && now >= a.respawnAt && this.endTimer < 0 && this.mode.canRespawn(this, a)) this.respawn(a, false);
       return;
     }
     if (a.brain) {
@@ -531,13 +573,7 @@ export class Game {
       a.wantGrenade = false;
       if (a.grenades > 0) this.throwGrenade(a);
     }
-    if (a.shieldMesh) {
-      const on = now < a.shieldUntil && a.shieldHp > 0;
-      a.shieldMesh.visible = on && a.alive;
-      a.shieldMesh.position.set(a.pos.x, 1.5, a.pos.z);
-      a.shieldMesh.scale.setScalar(1 + Math.sin(now * 6) * 0.03);
-      (a.shieldMesh.material as THREE.MeshBasicMaterial).opacity = on && a.shieldUntil - now < 1.5 ? 0.15 + 0.15 * Math.sin(now * 20) : 0.3;
-    }
+    this.updateShieldMesh(a, now);
     let target = a.jumpCooldown <= 0 ? this.map.jumpAt(a.pos.x, a.pos.z) : null;
     // bots only take a pad when it brings them closer to where they are going
     const dest = a.brain?.destination;
@@ -621,6 +657,7 @@ export class Game {
     a.shieldUntil = 0;
     a.grenades = Math.min(a.grenades, 1);
     a.alive = true;
+    a.life++;
     a.invulnUntil = initial ? 0 : this.time + 1.5;
     for (const w of a.loadout) w.refill();
     a.burstLeft = 0;
@@ -657,6 +694,7 @@ export class Game {
     if (a.isPlayer) {
       this.sfx.swap();
       this.hud.setLoadout(a.loadout.map((x) => x.def), a.slot);
+      if (this.isClient) this.net!.send({ t: 'swap', s: a.slot });
     }
   }
 
@@ -675,10 +713,24 @@ export class Game {
     }
     const moving = Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED;
     const spread = def.spread * (1 + moving * 0.6) * (now < a.rapidUntil ? 0.15 : 1);
-    for (let i = 0; i < def.pellets; i++) {
-      this.spawnProjectile(a, mx, mz, f + (Math.random() * 2 - 1) * spread, def, def.damage * w.dmgMul * (now < a.rapidUntil ? 1.3 : 1) * (1 + a.power * 0.1));
-    }
-    this.fx.muzzle(mx, GUN_Y, mz, f, def.color);
+    const angles: number[] = [];
+    for (let i = 0; i < def.pellets; i++) angles.push(Math.round((f + (Math.random() * 2 - 1) * spread) * 1000) / 1000);
+    this.volley(a, mx, mz, angles, def, this.shotDamage(a, w));
+    mx = Math.round(mx * 100) / 100;
+    mz = Math.round(mz * 100) / 100;
+    if (this.isClient) this.net!.send({ t: 'shot', x: mx, z: mz, an: angles, w: def.id });
+    else this.net?.send({ t: 'shot', a: this.actors.indexOf(a), x: mx, z: mz, an: angles, w: def.id }, { except: a.peer });
+  }
+
+  private shotDamage(a: Actor, w: WeaponState): number {
+    return w.def.damage * w.dmgMul * (this.time < a.rapidUntil ? 1.3 : 1) * (1 + a.power * 0.1);
+  }
+
+  /** Bullets leave the muzzle: one per angle. */
+  private volley(a: Actor, mx: number, mz: number, angles: number[], def: WeaponDef, damage: number): void {
+    a.lastShot = this.time;
+    for (const ang of angles) this.spawnProjectile(a, mx, mz, ang, def, damage);
+    this.fx.muzzle(mx, GUN_Y, mz, angles[0] ?? a.facing, def.color);
     a.model.kick();
     this.sfx.shot(def.pitch, this.volumeAt(a.pos), def.id);
     if (a.isPlayer) this.addShake(def.shake);
@@ -724,12 +776,8 @@ export class Game {
         dist -= s;
         p.life -= s;
         if (this.map.solidAt(p.x, p.z)) {
-          const broke = this.map.damageCrate(p.x, p.z, p.damage);
-          if (broke) {
-            const c = new THREE.Vector3(Math.floor(p.x / 2) * 2 + 1, 0, Math.floor(p.z / 2) * 2 + 1);
-            this.fx.burst(c, [this.map.def.theme.crate, 0x8b5a2b, 0xe8b56f], 30, 6);
-            this.sfx.death(this.volumeAt(c));
-          }
+          const broke = this.isClient ? null : this.map.damageCrate(p.x, p.z, p.damage);
+          if (broke) this.crateBroke(p.x, p.z);
           this.fx.sparks(p.x - p.dx * 0.2, GUN_Y, p.z - p.dz * 0.2, p.color, 5);
           if (p.def.explode) this.explode(new THREE.Vector3(p.x - p.dx * 0.4, 0, p.z - p.dz * 0.4), p.def.explode, p.damage, p.owner);
           if (p.owner.isPlayer || Math.random() < 0.3) this.sfx.wallHit(this.volumeAt(new THREE.Vector3(p.x, 0, p.z)) * (p.owner.isPlayer ? 1.4 : 1));
@@ -744,7 +792,9 @@ export class Game {
             // dead-centre hits are crits: +50 % damage
             const crit = d2 < 0.32 * 0.32 && !p.def.explode && p.def.pellets === 1;
             this.fx.sparks(p.x, GUN_Y, p.z, crit ? 0xffd23f : 0xffffff, crit ? 8 : 4);
-            if (p.def.explode) {
+            if (this.isClient) {
+              // only for show: the host decides what really hit
+            } else if (p.def.explode) {
               this.explode(o.pos, p.def.explode, p.damage, p.owner);
             } else {
               this.damage(o, p.damage * (crit ? 1.5 : 1), p.owner, p.dx * (1 + (p.def.knock ?? 0)), p.dz * (1 + (p.def.knock ?? 0)), crit);
@@ -778,12 +828,9 @@ export class Game {
 
   /** Area damage with falloff; breaks crates; glowing fireball. */
   explode(pos: THREE.Vector3, radius: number, dmg: number, owner: Actor, color = 0xff8a1f, knock = 4): void {
-    this.vfx.explosion(pos, radius, color);
-    this.rec.booms.push({ t: this.time, x: pos.x, z: pos.z, r: radius, color });
-    this.fx.burst(pos, [color, 0xffd23f, 0x444444], 18, 8);
-    this.sfx.boom(this.volumeAt(pos) + 0.2);
-    const d = this.player.pos.distanceTo(pos);
-    if (d < 14) this.addShake(0.6 * (1 - d / 14));
+    if (this.isClient) return;
+    this.net?.send({ t: 'boom', x: Math.round(pos.x * 100) / 100, z: Math.round(pos.z * 100) / 100, r: radius, c: color });
+    this.boomFx(pos, radius, color);
     this.exploding = true;
     for (const o of this.actors) {
       if (!o.alive || o.squad === owner.squad) continue;
@@ -798,15 +845,34 @@ export class Game {
       for (let z = -1; z <= 1; z++) {
         const wx = pos.x + x * 2, wz = pos.z + z * 2;
         if (Math.hypot(x * 2, z * 2) > radius) continue;
-        if (this.map.damageCrate(wx, wz, dmg * 2)) {
-          this.fx.burst(new THREE.Vector3(Math.floor(wx / 2) * 2 + 1, 0, Math.floor(wz / 2) * 2 + 1), [this.map.def.theme.crate, 0x8b5a2b], 20, 6);
-        }
+        if (this.map.damageCrate(wx, wz, dmg * 2)) this.crateBroke(wx, wz);
       }
     }
   }
 
+  /** The fireball, sound and shake of an explosion (no damage). */
+  private boomFx(pos: THREE.Vector3, radius: number, color: number): void {
+    this.vfx.explosion(pos, radius, color);
+    this.rec.booms.push({ t: this.time, x: pos.x, z: pos.z, r: radius, color });
+    this.fx.burst(pos, [color, 0xffd23f, 0x444444], 18, 8);
+    this.sfx.boom(this.volumeAt(pos) + 0.2);
+    const d = this.player.pos.distanceTo(pos);
+    if (d < 14) this.addShake(0.6 * (1 - d / 14));
+  }
+
+  /** A crate (or the cell at wx/wz) just broke: splinters, and friends hear about it. */
+  private crateBroke(wx: number, wz: number): void {
+    const c = new THREE.Vector3(Math.floor(wx / 2) * 2 + 1, 0, Math.floor(wz / 2) * 2 + 1);
+    this.fx.burst(c, [this.map.def.theme.crate, 0x8b5a2b, 0xe8b56f], 30, 6);
+    this.sfx.death(this.volumeAt(c));
+    this.net?.send({ t: 'crate', x: c.x, z: c.z });
+  }
+
   private useSuper(a: Actor, now: number): void {
     const def = a.weapon.def;
+    if (this.isClient) {
+      if (a === this.player) this.net!.send({ t: 'super', f: Math.round(a.facing * 1000) / 1000 });
+    } else this.net?.send({ t: 'super', a: this.actors.indexOf(a), f: Math.round(a.facing * 1000) / 1000 }, { except: a.peer });
     a.superCharge = 0;
     a.superReadyShown = false;
     if (a.isPlayer) this.stats.supers++;
@@ -875,6 +941,8 @@ export class Game {
         }
         break;
       case 'grenade': {
+        // on a friend's device other people's grenades arrive as their own 'lob'
+        if (this.isClient && a !== this.player) break;
         const t = this.nearestVisibleEnemy(a, 16);
         const to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + fx * 10, 0, a.pos.z + fz * 10);
         this.lob(a, to, 0.34, 4.6, 130, true);
@@ -947,6 +1015,9 @@ export class Game {
     warn.add(disc);
     this.scene.add(mesh, warn);
     this.grenades.push({ mesh, from: a.pos.clone(), to, t: 0, owner: a, radius, dmg, cluster, warn });
+    if (!this.isClient) {
+      this.net?.send({ t: 'lob', a: this.actors.indexOf(a), x: Math.round(to.x * 100) / 100, z: Math.round(to.z * 100) / 100, s: size, r: radius, c: cluster }, { except: a.peer });
+    }
   }
 
   private updateGrenades(dt: number): void {
@@ -970,6 +1041,7 @@ export class Game {
           (c.material as THREE.Material).dispose();
         }
         this.grenades.splice(i, 1);
+        if (this.isClient) continue;
         this.explode(g.to, g.radius, g.dmg, g.owner);
         if (g.cluster) {
           // five bomblets pop around the main blast
@@ -1087,6 +1159,11 @@ export class Game {
   giveShield(a: Actor): void {
     a.shieldUntil = this.time + 6;
     a.shieldHp = 150;
+    this.ensureShieldMesh(a);
+    this.vfx.sparkleRing(a.pos, 0x7ff0ff);
+  }
+
+  private ensureShieldMesh(a: Actor): void {
     if (!a.shieldMesh) {
       a.shieldMesh = new THREE.Mesh(
         new THREE.IcosahedronGeometry(1.45, 2),
@@ -1094,7 +1171,15 @@ export class Game {
       );
       this.scene.add(a.shieldMesh);
     }
-    this.vfx.sparkleRing(a.pos, 0x7ff0ff);
+  }
+
+  private updateShieldMesh(a: Actor, now: number): void {
+    if (!a.shieldMesh) return;
+    const on = now < a.shieldUntil && a.shieldHp > 0;
+    a.shieldMesh.visible = on && a.alive;
+    a.shieldMesh.position.set(a.pos.x, 1.5, a.pos.z);
+    a.shieldMesh.scale.setScalar(1 + Math.sin(now * 6) * 0.03);
+    (a.shieldMesh.material as THREE.MeshBasicMaterial).opacity = on && a.shieldUntil - now < 1.5 ? 0.15 + 0.15 * Math.sin(now * 20) : 0.3;
   }
 
   /** Lob a grenade at the aim point (mouse), the nearest enemy, or straight ahead. */
@@ -1117,6 +1202,7 @@ export class Game {
     }
     this.lob(a, to, 0.26, 3.8, 95);
     if (a.isPlayer) this.sfx.grenadeThrow();
+    if (this.isClient) this.net!.send({ t: 'gren', x: Math.round(to.x * 100) / 100, z: Math.round(to.z * 100) / 100 });
   }
 
   private throwTarget(a: Actor, v: THREE.Vector2): THREE.Vector3 {
@@ -1203,6 +1289,13 @@ export class Game {
   }
 
   private updatePickups(): void {
+    if (this.isClient) {
+      for (const p of this.pickups) {
+        if (p.active) animatePickup(p, this.time);
+        else if (p.respawn > 0) showRespawn(p, this.time);
+      }
+      return;
+    }
     for (const p of this.pickups) {
       if (!p.active) {
         if (p.respawn > 0 && this.time >= p.respawnAt) {
@@ -1263,6 +1356,7 @@ export class Game {
           this.mode.onPickup?.(this, a, p);
         }
         if (a.isPlayer) this.stats.pickups++;
+        this.net?.send({ t: 'pick', i: this.pickups.indexOf(p), a: this.actors.indexOf(a) });
         this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : p.kind === 'power' ? 0x7dff4a : 0xffd23f);
         p.active = false;
         p.respawnAt = this.time + p.respawn;
@@ -1325,14 +1419,30 @@ export class Game {
     if (a.isPlayer) this.hud.setLoadout([def], 0);
   }
 
-  announce(title: string, sub: string, sound: 'chime' | 'grab' | 'stolen' | 'capture' | 'lost' | 'return' | 'none' = 'chime'): void {
+  announce(title: string, sub: string, sound: Sound = 'chime'): void {
     this.hud.banner(title, sub, 1.6);
     if (sound === 'chime') this.sfx.chime();
     else if (sound !== 'none') this.sfx.flag(sound);
+    if (!this.isClient) this.net?.send({ t: 'say', title, sub, sound });
+  }
+
+  /** A flag capture counts for the quests of whoever made it. */
+  creditCapture(a: Actor): void {
+    if (a.isPlayer) this.stats.captures++;
+    else if (a.peer) this.net?.send({ t: 'cap' }, { to: a.peer });
+  }
+
+  /** A message for one person only (you, or the friend who plays `a`). */
+  announceFor(a: Actor, title: string, sub: string, sound: Sound = 'chime'): void {
+    if (a.isPlayer) {
+      this.hud.banner(title, sub, 1.6);
+      if (sound === 'chime') this.sfx.chime();
+      else if (sound !== 'none') this.sfx.flag(sound);
+    } else if (a.peer) this.net?.send({ t: 'say', title, sub, sound }, { to: a.peer });
   }
 
   private damage(v: Actor, amount: number, by: Actor, dx: number, dz: number, crit = false): void {
-    if (!v.alive || this.time < v.invulnUntil) return;
+    if (this.isClient || !v.alive || this.time < v.invulnUntil) return;
     // an active shield bubble eats damage first, then the vest
     if (this.time < v.shieldUntil && v.shieldHp > 0) {
       const s = Math.min(v.shieldHp, amount);
@@ -1378,6 +1488,7 @@ export class Game {
       this.sfx.hurt();
     }
     v.brain?.alert(by.pos);
+    this.net?.send({ t: 'hit', v: this.actors.indexOf(v), by: this.actors.indexOf(by), n: Math.round(amount), c: crit, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, s: false });
     if (v.hp <= 0) this.kill(v, by);
   }
 
@@ -1394,6 +1505,7 @@ export class Game {
     this.rec.kills.push({ t: this.time, by: by ? this.actors.indexOf(by) : -1, v: this.actors.indexOf(v) });
     if (this.endTimer < 0) this.mode.onKill(this, by, v);
     this.hud.killfeed(by, v, by ? by.weapon.def.name : this.envSource);
+    this.net?.send({ t: 'kill', v: this.actors.indexOf(v), by: by ? this.actors.indexOf(by) : -1, w: by ? by.weapon.def.name : this.envSource });
     if (by?.isPlayer && this.exploding) this.stats.grenadeKills++;
     if (by?.isPlayer) {
       if (this.campaign) {
@@ -1413,7 +1525,8 @@ export class Game {
   private startEnding(): void {
     this.endTimer = 2.6;
     this.timeScale = 0.25;
-    const w = this.mode.winner();
+    const w = this.netWinner ?? this.mode.winner();
+    if (!this.isClient) this.net?.send({ t: 'end', w });
     const place = this.mode.placement?.();
     if (place !== undefined) {
       this.hud.banner(place === 1 ? 'SHOWDOWN WON!' : `#${place}`, place === 1 ? 'Your duo is the last one standing' : `Your duo finished #${place} of 5`, 3);
@@ -1441,7 +1554,7 @@ export class Game {
   private finish(): void {
     this.finished = true;
     // show the best multi-kill of the match before the results (not in missions)
-    const best = this.mode.name === 'Mission' ? null : this.rec.bestPlay(0);
+    const best = this.mode.name === 'Mission' ? null : this.rec.bestPlay(this.actors.indexOf(this.player));
     if (best) this.startReplay(best);
     else this.sendResult();
   }
@@ -1453,10 +1566,10 @@ export class Game {
 
   private sendResult(): void {
     this.replay = null;
-    const w = this.mode.winner();
+    const w = this.netWinner ?? this.mode.winner();
     const p = this.player;
     const board: BoardRow[] = this.actors
-      .filter((a) => a.brain || a.isPlayer)
+      .filter((a) => this.net || a.brain || a.isPlayer)
       .map((a) => ({
         name: a.name, team: a.team, kills: a.kills, deaths: a.deaths, damage: Math.round(a.damageDealt),
         score: Math.round(this.mvpScore(a)), isPlayer: a.isPlayer, weapon: a.weapon.def.id, look: a.look,
@@ -1657,6 +1770,351 @@ export class Game {
       c.position.z += (Math.random() - 0.5) * s;
       this.shake = Math.max(0, this.shake - dt * 4);
     }
+  }
+
+  // ---------------------------------------------------------------- friends match
+
+  /** This device only shows the match; a friend's phone (the host) simulates it. */
+  get isClient(): boolean {
+    return this.net?.role === 'client';
+  }
+
+  private actorOf(peer: string): Actor | undefined {
+    return this.actors.find((a) => a.peer === peer);
+  }
+
+  /** Smoothly move a character towards where the network says it is. */
+  private glide(a: Actor, dt: number): void {
+    const now = this.time;
+    a.weapon.update(now);
+    this.updateShieldMesh(a, now);
+    if (!a.alive || !a.netTo) return;
+    a.dash = null;
+    const t = a.netTo;
+    const dx = t.x - a.pos.x, dz = t.z - a.pos.z;
+    const k = dx * dx + dz * dz > 36 ? 1 : 1 - Math.exp(-16 * dt);
+    a.pos.x += dx * k;
+    a.pos.z += dz * k;
+    if (dt > 0) a.vel.set((dx * k) / dt, 0, (dz * k) / dt);
+    a.facing += angleDiff(a.facing, t.f) * (1 - Math.exp(-20 * dt));
+    const speed01 = Math.min(1.2, Math.hypot(a.vel.x, a.vel.z) / BASE_SPEED);
+    a.model.root.position.set(a.pos.x, t.y, a.pos.z);
+    a.model.root.rotation.y = a.facing;
+    a.model.reloading = a.weapon.isReloading();
+    a.model.update(dt, t.y > 0.05 ? 0 : speed01);
+    a.model.root.visible = now > a.invulnUntil || Math.floor(now * 14) % 2 === 0;
+  }
+
+  /** Host: a friend's hero. They move it themselves; we keep score, respawns and supers. */
+  private updateRemote(a: Actor, dt: number, now: number): void {
+    if (!a.alive) {
+      a.weapon.update(now);
+      if (now >= a.respawnAt && this.endTimer < 0 && this.mode.canRespawn(this, a)) this.respawn(a, false);
+      return;
+    }
+    if (now > a.rapidUntil && a.weapon.rateMul !== 1) {
+      a.weapon.rateMul = 1;
+      a.weapon.freeAmmo = false;
+    }
+    if (a.dash) {
+      a.dash.t -= dt;
+      if (a.dash.t <= 0) {
+        a.dash = null;
+        this.explode(a.pos, 4.4, 95, a, 0x9fc4ff, 7);
+      }
+    }
+    this.glide(a, dt);
+  }
+
+  /** Host: send the world; friend: send where my hero is. */
+  private netTick(dtReal: number): void {
+    this.netAcc += dtReal;
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    if (this.isClient) {
+      if (this.netAcc < 1 / 30) return;
+      this.netAcc = 0;
+      const p = this.player;
+      if (!p.alive) return;
+      this.net!.send({ t: 'in', x: r2(p.pos.x), z: r2(p.pos.z), f: r2(p.facing), vx: r2(p.vel.x), vz: r2(p.vel.z), y: r2(p.model.root.position.y), l: p.life }, { fast: true });
+      return;
+    }
+    if (this.netAcc < 0.05) return;
+    this.netAcc = 0;
+    const now = this.time;
+    const snap: Snapshot = {
+      t: 'snap',
+      time: r2(now),
+      scores: [...this.mode.scores] as [number, number],
+      left: r2(this.mode.timeLeft),
+      actors: this.actors.map((a): ActorSnap => {
+        const sh = now < a.shieldUntil ? Math.ceil(a.shieldHp) : 0;
+        return [
+          r2(a.pos.x), r2(a.pos.z), r2(a.facing), r2(a.model.root.position.y), a.alive ? 1 : 0,
+          Math.ceil(a.hp), a.maxHp, Math.ceil(a.armor), sh, sh ? r2(a.shieldUntil - now) : 0,
+          a.weapon.def.id, a.kills, a.deaths, Math.round(a.damageDealt), r2(a.superCharge),
+          a.grenades, a.life, a.alive ? 0 : r2(Math.max(0, a.respawnAt - now)), a.power, r2(Math.max(0, a.slowUntil - now)),
+        ];
+      }),
+      pk: this.pickups.map((p) => (p.active ? '1' : '0')).join(''),
+      mode: this.mode.netWrite?.(this),
+    };
+    this.net!.send(snap, { fast: true });
+  }
+
+  /** Something arrived from the party. `from` is the sender's party id (host side). */
+  onNet(m: GameMsg, from = ''): void {
+    if (this.isClient) this.clientMsg(m);
+    else this.hostMsg(m, from);
+  }
+
+  private hostMsg(m: GameMsg, from: string): void {
+    const a = this.actorOf(from);
+    if (!a) return;
+    const now = this.time;
+    switch (m.t) {
+      case 'in':
+        if (m.l !== a.life || !a.alive) return;
+        a.netTo = { x: m.x, z: m.z, f: m.f, y: m.y };
+        a.facing = m.f;
+        break;
+      case 'shot': {
+        if (!a.alive || this.endTimer >= 0) return;
+        const w = a.loadout.find((x) => x.def.id === m.w) ?? a.weapon;
+        this.volley(a, m.x, m.z, m.an.slice(0, 12), w.def, this.shotDamage(a, w));
+        this.net!.send({ t: 'shot', a: this.actors.indexOf(a), x: m.x, z: m.z, an: m.an, w: w.def.id }, { except: from });
+        break;
+      }
+      case 'super':
+        if (!a.alive || a.superCharge < 0.95) return;
+        a.facing = m.f;
+        this.useSuper(a, now);
+        break;
+      case 'gren':
+        if (!a.alive || a.grenades <= 0 || now < a.grenadeReadyAt - 0.5) return;
+        a.grenadeReadyAt = now + 2;
+        a.grenades--;
+        this.lob(a, new THREE.Vector3(m.x, 0, m.z), 0.26, 3.8, 95);
+        break;
+      case 'quit':
+        this.dropPeer(from);
+        break;
+      case 'swap':
+        if (a.loadout.length < 2 || m.s === a.slot || !a.loadout[m.s]) return;
+        a.slot = m.s;
+        a.weapon = a.loadout[m.s];
+        a.burstLeft = 0;
+        a.model.setWeapon(a.weapon.def);
+        break;
+    }
+  }
+
+  /** Host: a friend left mid-match, a bot takes over their hero. */
+  dropPeer(peer: string): void {
+    const a = this.actorOf(peer);
+    if (!a) return;
+    a.peer = undefined;
+    a.human = false;
+    a.netTo = null;
+    a.brain = new BotBrain(a, this.difficulty);
+    this.hud.banner(`${a.name} left`, 'A bot takes over', 1.6);
+  }
+
+  private clientMsg(m: GameMsg): void {
+    const A = (i: number | undefined) => (i === undefined || i < 0 ? undefined : this.actors[i]);
+    switch (m.t) {
+      case 'snap':
+        this.applySnap(m);
+        break;
+      case 'shot': {
+        const a = A(m.a);
+        if (a && a !== this.player) this.volley(a, m.x, m.z, m.an, weaponById(m.w), 0);
+        break;
+      }
+      case 'super': {
+        const a = A(m.a);
+        if (!a || a === this.player) return;
+        a.facing = m.f;
+        this.useSuper(a, this.time);
+        break;
+      }
+      case 'lob': {
+        const a = A(m.a);
+        if (a) this.lob(a, new THREE.Vector3(m.x, 0, m.z), m.s, m.r, 0, m.c);
+        break;
+      }
+      case 'boom':
+        this.boomFx(new THREE.Vector3(m.x, 0, m.z), m.r, m.c);
+        break;
+      case 'crate':
+        if (this.map.damageCrate(m.x, m.z, 1e6)) {
+          this.fx.burst(new THREE.Vector3(m.x, 0, m.z), [this.map.def.theme.crate, 0x8b5a2b, 0xe8b56f], 30, 6);
+          this.sfx.death(this.volumeAt(new THREE.Vector3(m.x, 0, m.z)));
+        }
+        break;
+      case 'hit': {
+        const v = A(m.v), by = A(m.by);
+        if (!v) return;
+        v.model.hitFlash();
+        v.model.flinch();
+        if (by === this.player && v !== this.player) {
+          if (this.settings.damageNumbers) this.hud.damageNumber(v.pos, m.n, v.hp - m.n <= 0, m.c);
+          this.hud.hitMarker();
+          if (m.c) {
+            this.sfx.crit();
+            this.stats.crits++;
+          } else this.sfx.hit();
+        }
+        if (v === this.player) {
+          this.hud.hurt();
+          this.addShake(0.35);
+          this.buzz(35);
+          this.sfx.hurt();
+          v.vel.x += m.dx * 3;
+          v.vel.z += m.dz * 3;
+        }
+        break;
+      }
+      case 'kill': {
+        const v = A(m.v), by = A(m.by) ?? null;
+        if (!v) return;
+        v.alive = false;
+        v.hp = 0;
+        v.model.root.visible = false;
+        if (v.shieldMesh) v.shieldMesh.visible = false;
+        this.fx.burst(v.pos, [TEAM_COLORS[v.team], TEAM_COLORS[v.team], 0x2a2f45, 0xffd7a8]);
+        this.sfx.death(this.volumeAt(v.pos), v.model.root.scale.x > 1.2);
+        this.rec.kills.push({ t: this.time, by: m.by, v: m.v });
+        this.hud.killfeed(by, v, m.w);
+        if (v === this.player) this.streak = 0;
+        if (by === this.player) {
+          this.countStreak();
+          this.sfx.kill(this.multi);
+          this.addShake(0.25);
+          this.hitstop = 0.07;
+          this.buzz([25, 40, 45]);
+        }
+        break;
+      }
+      case 'pick': {
+        const p = this.pickups[m.i], a = A(m.a);
+        if (!p) return;
+        p.active = false;
+        p.respawnAt = this.time + p.respawn;
+        if (p.respawn > 0) showRespawn(p, this.time);
+        else p.mesh.visible = false;
+        this.fx.sparkle(p.pos, p.kind === 'health' ? 0x5fe08a : p.kind === 'armor' ? 0x4f93ff : p.kind === 'power' ? 0x7dff4a : 0xffd23f);
+        if (a === this.player) {
+          const text = p.kind === 'health' ? `+${p.value} ❤` : p.kind === 'armor' ? '+50 🛡' : p.kind === 'grenade' ? '+1 💣' : p.kind === 'shield' ? 'SHIELD' : p.kind === 'power' ? '⚡ POWER' : '';
+          if (text) this.hud.popup(a.pos, text);
+          if (p.kind === 'shield') this.giveShield(a);
+          this.sfx.pickup(p.kind);
+          this.stats.pickups++;
+        }
+        break;
+      }
+      case 'say':
+        this.hud.banner(m.title, m.sub, 1.6);
+        if (m.sound === 'chime') this.sfx.chime();
+        else if (m.sound !== 'none') this.sfx.flag(m.sound as Parameters<Sfx['flag']>[0]);
+        break;
+      case 'cap':
+        this.stats.captures++;
+        break;
+      case 'end':
+        if (this.endTimer >= 0 || this.finished) return;
+        this.netWinner = m.w;
+        this.startEnding();
+        break;
+    }
+  }
+
+  /** Friend: take over the host's view of the world. */
+  private applySnap(s: Snapshot): void {
+    const now = this.time;
+    this.mode.scores = s.scores;
+    this.mode.timeLeft = s.left;
+    s.actors.forEach((d, i) => {
+      const a = this.actors[i];
+      if (!a) return;
+      const [x, z, f, y, alive, hp, maxHp, armor, sh, shT, w, kills, deaths, dmg, sc, gren, life, respIn, power, slow] = d;
+      a.hp = hp;
+      a.maxHp = maxHp;
+      a.armor = armor;
+      a.shieldHp = sh;
+      a.shieldUntil = sh > 0 ? now + shT : 0;
+      if (sh > 0) this.ensureShieldMesh(a);
+      a.kills = kills;
+      a.deaths = deaths;
+      a.damageDealt = dmg;
+      a.power = power;
+      // weapon changed on the host (Gun Game, or a friend swapped)
+      if (w !== a.weapon.def.id) {
+        const slot = a.loadout.findIndex((x) => x.def.id === w);
+        if (slot < 0) this.setWeapon(a, weaponById(w));
+        else if (a !== this.player) {
+          a.slot = slot;
+          a.weapon = a.loadout[slot];
+          a.model.setWeapon(a.weapon.def);
+        }
+      }
+      if (a === this.player) {
+        a.superCharge = sc;
+        if (sc >= 1 && !a.superReadyShown) {
+          a.superReadyShown = true;
+          this.sfx.superReady();
+          this.hud.popup(a.pos, 'SUPER READY');
+          this.buzz(40);
+        }
+        a.grenades = gren;
+        a.slowUntil = slow > 0 ? now + slow : 0;
+        if (!alive) {
+          a.alive = false;
+          a.model.root.visible = false;
+          a.respawnAt = now + respIn;
+        } else if (life !== a.life || !a.alive) {
+          // the host respawned us: jump to the spawn point
+          a.life = life;
+          a.alive = true;
+          a.pos.set(x, 0, z);
+          a.vel.set(0, 0, 0);
+          a.facing = f;
+          a.invulnUntil = now + 1.5;
+          a.burstLeft = 0;
+          for (const ws of a.loadout) ws.refill();
+          a.model.root.visible = true;
+          a.model.root.position.copy(a.pos);
+          this.fx.sparkle(a.pos, TEAM_COLORS[a.team]);
+        }
+        return;
+      }
+      a.netTo = { x, z, f, y };
+      if (alive && !a.alive) {
+        a.alive = true;
+        a.pos.set(x, 0, z);
+        a.facing = f;
+        a.invulnUntil = now + 1.5;
+        a.model.root.visible = true;
+        if (life > 1) this.fx.sparkle(a.pos, TEAM_COLORS[a.team]);
+      } else if (!alive && a.alive) {
+        a.alive = false;
+        a.model.root.visible = false;
+      }
+      a.life = life;
+    });
+    for (let i = 0; i < this.pickups.length && i < s.pk.length; i++) {
+      const p = this.pickups[i], on = s.pk[i] === '1';
+      if (on && !p.active) {
+        p.active = true;
+        p.mesh.visible = true;
+        p.spawnT = now;
+        showRespawn(p, now);
+      } else if (!on && p.active) {
+        p.active = false;
+        p.respawnAt = now + p.respawn;
+        if (p.respawn <= 0) p.mesh.visible = false;
+      }
+    }
+    if (s.mode !== undefined) this.mode.netRead?.(this, s.mode);
   }
 
   dispose(): void {
