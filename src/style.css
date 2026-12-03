@@ -1692,21 +1692,29 @@ body.phone .end-home { left: calc(14px + var(--safe-l)); bottom: calc(12px + var
   100% { transform: translate(-50%, -140%); opacity: 0; }
 }
 #partyBar {
-  position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(64px + var(--safe-b)); z-index: 6;
-  width: 210px; padding: 8px 10px; border-radius: 14px; border: 3px solid #141a26;
-  background: rgba(20, 26, 38, 0.82); color: #fff; box-shadow: 0 4px 0 #141a26;
+  /* fixed: sits in the same row as the player chip and the coins, not inside the play pane */
+  position: fixed; top: calc(12px + var(--safe-t, 0px)); left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 6px; max-width: calc(100% - 560px); min-width: 0;
+  padding: 5px 6px 5px 12px; border-radius: 14px; border: 3px solid #141a26;
+  background: rgba(20, 26, 38, 0.82); color: #fff; box-shadow: 0 4px 0 #141a26; white-space: nowrap;
+  animation: partyIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
 }
-.pb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-family: var(--display); font-size: 15px; letter-spacing: 0.5px; color: #ffd23f; }
-.pb-leave { padding: 2px 9px; border-radius: 8px; background: #ff5e5e; color: #fff; font-weight: 800; font-size: 11px; }
-.pm { display: flex; align-items: center; gap: 7px; padding: 3px 0; opacity: 0.55; }
+@keyframes partyIn { from { transform: translate(-50%, -24px); opacity: 0; } }
+.pb-title { font-family: var(--display); font-size: 14px; letter-spacing: 0.5px; color: #ffd23f; margin-right: 2px; }
+.pb-title b { color: #fff; font-weight: inherit; }
+.pb-leave { flex: none; padding: 4px 10px; border-radius: 9px; background: #ff5e5e; color: #fff; font-weight: 800; font-size: 12px; box-shadow: 0 2px 0 #141a26; }
+.pm { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 8px 2px 2px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); opacity: 0.5; }
 .pm.on { opacity: 1; }
-.pm-av { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: #2f6fe4; font-weight: 900; font-size: 12px; }
+.pm.me { background: rgba(255, 210, 63, 0.18); }
+.pm-av { flex: none; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: #2f6fe4; font-weight: 900; font-size: 12px; }
 .pm.on .pm-av { box-shadow: 0 0 0 2px #6dff8e; }
-.pm-name { flex: 1; font-weight: 800; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pm-name i { font-style: normal; opacity: 0.6; font-weight: 600; }
-.pm-host { font-size: 9px; padding: 1px 5px; border-radius: 5px; background: #ffd23f; color: #141a26; }
-#playStart:disabled { filter: grayscale(0.6) brightness(0.9); cursor: default; }
-body.phone #partyBar { width: 180px; bottom: calc(50px + var(--safe-b)); padding: 6px 8px; }
+.pm-name { font-weight: 800; font-size: 13px; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
+#playStart:disabled { filter: grayscale(0.6) brightness(0.9); cursor: default; font-size: 24px; white-space: nowrap; }
+body.phone #partyBar { top: calc(10px + var(--safe-t, 0px)); max-width: calc(100% - 420px); padding: 4px 5px 4px 9px; gap: 4px; }
+body.phone .pb-title { font-size: 12px; }
+body.phone .pm-name { font-size: 11px; max-width: 62px; }
+body.phone .pm-av { width: 19px; height: 19px; font-size: 11px; }
+body.phone .pb-leave { padding: 3px 8px; font-size: 11px; }
 .friends-btn { position: relative; }
 #friendsBadge { position: absolute; top: -7px; right: -7px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; border: 2px solid #141a26; font-size: 11px; font-weight: 900; line-height: 15px; color: #fff; text-align: center; }
 #friendsBadge.online { background: #3fcf6e; }

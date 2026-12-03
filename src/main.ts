@@ -398,12 +398,13 @@ function startPartyMatch(info: StartInfo) {
   }, null, 'home', party.port());
 }
 
-/** The strip of party members on the Play screen. */
+/** The party strip at the top of the home screen, and the party members standing in the lobby. */
 function renderParty() {
   let el = document.getElementById('partyBar');
   if (!party) {
     el?.remove();
     document.body.classList.remove('in-party');
+    menu.setParty(null, []);
     return;
   }
   if (!el) {
@@ -413,13 +414,15 @@ function renderParty() {
   }
   document.body.classList.add('in-party');
   const p = party;
+  const me = p.state.members.find((m) => m.id === p.myId);
+  menu.setParty(me?.name ?? partyMe().name, p.state.members.filter((m) => m.id !== p.myId && p.connected(m.id)));
   const members = p.state.members.map((m) => {
     const on = p.connected(m.id);
     const host = m.id === p.state.host;
-    return `<div class="pm${on ? ' on' : ''}"><span class="pm-av">${esc((m.name[0] ?? '?').toUpperCase())}</span>` +
-      `<span class="pm-name">${esc(m.name)}${m.id === p.myId ? ' <i>(you)</i>' : ''}</span>${host ? '<b class="pm-host">HOST</b>' : ''}</div>`;
+    return `<div class="pm${on ? ' on' : ''}${m.id === p.myId ? ' me' : ''}"><span class="pm-av">${host ? '♛' : esc((m.name[0] ?? '?').toUpperCase())}</span>` +
+      `<span class="pm-name">${esc(m.name)}</span></div>`;
   }).join('');
-  el.innerHTML = `<div class="pb-head"><span>Party ${p.state.members.length}/4</span><button class="pb-leave" id="partyLeave">Leave</button></div>${members}`;
+  el.innerHTML = `<span class="pb-title">Party <b>${p.state.members.length}/4</b></span>${members}<button class="pb-leave" id="partyLeave" aria-label="Leave party">Leave</button>`;
   $('partyLeave').onclick = () => {
     sfx.ui();
     p.leave();

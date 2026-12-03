@@ -112,6 +112,36 @@ function textTexture(text: string, w: number, h: number, fill: string, stroke: s
   return t;
 }
 
+/** Name tag over a party member's head: white name on a dark rounded pill. */
+function nameTag(name: string, color: string): THREE.Sprite {
+  const font = '900 52px Rubik, Impact, sans-serif';
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = font;
+  const w = Math.ceil(probe.measureText(name).width) + 56, h = 84;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(20, 26, 38, 0.85)';
+  g.beginPath();
+  g.roundRect(4, 6, w - 8, h - 12, 22);
+  g.fill();
+  g.lineWidth = 6;
+  g.strokeStyle = color;
+  g.stroke();
+  g.font = font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.fillText(name, w / 2, h / 2 + 3);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, toneMapped: false }));
+  sp.scale.set((w / h) * 0.62, 0.62, 1);
+  sp.renderOrder = 20;
+  return sp;
+}
+
 /** Vertical gradient for the showroom background: light on top, deep at the bottom. */
 const gradCache = new Map<number, THREE.CanvasTexture>();
 function gradientBg(hex: number): THREE.CanvasTexture {
@@ -155,6 +185,10 @@ export class MenuScene {
   private crew: CharacterModel[] = [];
   private vfx!: Vfx;
   private podiumCrew: CharacterModel[] = [];
+  /** the friends in your party, standing next to you instead of the bots */
+  private partyCrew: CharacterModel[] = [];
+  private partyKey = '';
+  private heroTag: THREE.Sprite | null = null;
   private podiumBack!: THREE.Mesh;
   private podiumFloor!: THREE.Mesh;
   private podiumRays!: THREE.Mesh;
@@ -408,6 +442,44 @@ export class MenuScene {
     key.target.position.set(X, 1.5, 0);
     key.castShadow = true;
     s.add(key, key.target);
+  }
+
+  /**
+   * In a party the lobby shows only its members (you in the middle, friends beside you), each
+   * with their name above the head; `null` brings the usual bot crew back.
+   */
+  setParty(me: string | null, others: { name: string; look: Look; weapon: string }[]): void {
+    const key = me === null ? '' : JSON.stringify([me, others]);
+    if (key === this.partyKey) return;
+    this.partyKey = key;
+    for (const m of this.partyCrew) {
+      this.scene.remove(m.root);
+      m.dispose();
+    }
+    this.partyCrew = [];
+    if (this.heroTag) {
+      this.scene.remove(this.heroTag);
+      this.heroTag.material.map?.dispose();
+      this.heroTag.material.dispose();
+      this.heroTag = null;
+    }
+    for (const m of this.crew) m.root.visible = me === null;
+    if (me === null) return;
+    this.heroTag = nameTag(me, '#ffd23f');
+    this.scene.add(this.heroTag);
+    const spots: [number, number, number][] = [[-3.1, -2.2, 0.25], [3.2, -2.8, -0.6], [-6, -5, 0.4]];
+    others.slice(0, spots.length).forEach((o, i) => {
+      const m = new CharacterModel(0x3b82f6, weaponById(o.weapon), o.look);
+      m.root.position.set(spots[i][0], 0, spots[i][1]);
+      m.root.rotation.y = spots[i][2];
+      m.gesture = 'wave';
+      const tag = nameTag(o.name, '#6dc8ff');
+      tag.position.y = 3.75;
+      tag.name = 'tag';
+      m.root.add(tag);
+      this.scene.add(m.root);
+      this.partyCrew.push(m);
+    });
   }
 
   /** Winners on the podium, cheering, with confetti. Order: 1st, 2nd, 3rd. */
@@ -844,12 +916,24 @@ export class MenuScene {
     // the crew changes pose every few seconds
     if (this.t > this.nextGestureAt) {
       this.nextGestureAt = this.t + 2.5 + Math.random() * 3;
-      const m = this.crew[(Math.random() * this.crew.length) | 0];
+      const pool = this.partyCrew.length ? this.partyCrew : this.partyKey ? [] : this.crew;
+      const m = pool[(Math.random() * pool.length) | 0];
       const g = (['wave', 'dance', 'cheer', 'salute', 'idle'] as const)[(Math.random() * 5) | 0];
       if (m) m.gesture = g;
     }
     for (const m of this.crew) m.update(dt, 0);
+    for (const m of this.partyCrew) m.update(dt, 0);
     for (const m of this.podiumCrew) m.update(dt, 0);
+    if (this.heroTag) {
+      // follows the hero (it is rebuilt when the look changes) and hides while the hero emotes up close
+      this.heroTag.position.copy(this.hero.root.position);
+      this.heroTag.position.y += 3.75 * this.hero.root.scale.y;
+      this.heroTag.visible = this.view === 'lobby' && this.emoteUntil <= 0;
+    }
+    for (const m of this.partyCrew) {
+      const tag = m.root.getObjectByName('tag');
+      if (tag) tag.visible = this.view === 'lobby';
+    }
     this.vfx.update(dt);
   }
 
