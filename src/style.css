@@ -1388,6 +1388,9 @@ body.phone #pane-home .col-left > #playMaps { grid-column: 2; grid-row: 2; }
 body.phone #pane-home .col-left > #playMapInfo { grid-column: 2; grid-row: 3; }
 body.phone #pane-home .col-left > .lbl-diff { display: none; }
 body.phone #pane-home .col-left > #playDiffs { grid-column: 2; grid-row: 4; }
+/* Clash: team size row under the difficulty (it used to land under the mode list, hidden) */
+body.phone #pane-home .col-left > .lbl-size { display: none; }
+body.phone #pane-home .col-left > #playSizes { grid-column: 2; grid-row: 5; }
 body.phone #pane-home .col-left > .soonline { display: none; }
 body.phone #pane-home .col-left > .pick-done {
   display: block; grid-column: 2; grid-row: 6; align-self: end; margin: 0; padding: 6px; clip-path: none;
