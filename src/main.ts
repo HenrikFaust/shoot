@@ -23,7 +23,7 @@ import { loadSave, rankInfo, writeSave } from './save';
 import { ACCESSORIES, COSTUMES, FACES, HAIR_COLORS, HATS, Look, PANTS_COLORS, SKIN_TONES } from './game/looks';
 import { measureViewport, toLocal, viewport } from './viewport';
 import {
-  EMOTES, NEWS, PASS, QUEST_CASH, QUEST_XP, Reward, SKINS, TIERS, XP_PER_TIER, applyMatch, favouriteWeapon,
+  EMOTES, VICTORIES, NEWS, PASS, QUEST_CASH, QUEST_XP, Reward, SKINS, TIERS, XP_PER_TIER, applyMatch, favouriteWeapon,
   refreshQuests, rewardName, tierOf, tierProgress,
 } from './progress';
 import {
@@ -587,11 +587,11 @@ function renderArmory() {
 
 // ---------------------------------------------------------------- wardrobe
 
-type WardCat = 'costume' | 'hat' | 'face' | 'skin' | 'hatColor' | 'accessory' | 'pants';
+type WardCat = 'costume' | 'hat' | 'face' | 'skin' | 'hatColor' | 'accessory' | 'pants' | 'victory';
 const WARD_CATS: { id: WardCat; name: string }[] = [
   { id: 'costume', name: 'Costume' }, { id: 'hat', name: 'Head' }, { id: 'face', name: 'Face' },
   { id: 'skin', name: 'Skin' }, { id: 'hatColor', name: 'Hair & hat' }, { id: 'accessory', name: 'Extras' },
-  { id: 'pants', name: 'Trousers' },
+  { id: 'pants', name: 'Trousers' }, { id: 'victory', name: 'Victory move' },
 ];
 let wardCat: WardCat = 'costume';
 const totalStars = () => Object.values(camp.stars).reduce((a, b) => a + b, 0);
@@ -669,8 +669,24 @@ function renderWardrobe() {
       swatch(PANTS_COLORS, L.pants, 'pants');
       hint = 'The split swatch uses your dark team colour.';
       break;
+    case 'victory': {
+      const tier = tierOf(prog.xp);
+      const cur = prog.victory ?? 'cheer';
+      for (const v of VICTORIES) {
+        const open = tier >= v.tier;
+        chip(`${v.icon} ${v.name}`, cur === v.id, () => {
+          prog.victory = v.id;
+          persist();
+          sfx.select();
+          menu.playEmote(v.id);
+          renderWardrobe();
+        }, `<small>${open ? (cur === v.id ? 'equipped' : 'tap to try') : `🔒 Pass tier ${v.tier}`}</small>`, !open);
+      }
+      hint = 'Your hero does this on the podium after every win.';
+      break;
+    }
   }
-  if (L.costume && wardCat !== 'costume' && wardCat !== 'hatColor') hint = 'You are wearing a costume that covers head and face. Take it off under Costume.';
+  if (L.costume && wardCat !== 'costume' && wardCat !== 'hatColor' && wardCat !== 'victory') hint = 'You are wearing a costume that covers head and face. Take it off under Costume.';
   $('wardHint').textContent = hint;
 }
 
@@ -1146,7 +1162,15 @@ function onEnd(r: MatchResult) {
     const team = r.winner === 1 ? 1 : 0;
     const mvp = r.board[0];
     const pool = mission ? r.board.filter((b) => b.isPlayer) : r.board.filter((b) => b.team === team);
-    const podium = pool.slice(0, 3).map((b) => ({ look: b.look, team: b.team, weapon: b.weapon, mvp: !mission && b === mvp }));
+    const top = pool.slice(0, 3);
+    // after a win you always stand on the podium, so your victory move is seen
+    const me = pool.find((b) => b.isPlayer);
+    if (me && !top.includes(me) && top.length === 3) top[2] = me;
+    const podium = top.map((b) => ({
+      look: b.look, team: b.team, weapon: b.weapon, mvp: !mission && b === mvp,
+      // you celebrate with your own victory move
+      move: b.isPlayer && (r.winner === 0 || r.placement === 1) ? (prog.victory ?? 'cheer') : undefined,
+    }));
     setTimeout(() => {
       game?.dispose();
       game = null;

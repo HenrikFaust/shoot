@@ -4,6 +4,7 @@ import { WeaponDef, WeaponState } from './weapons';
 import { buildGun } from './gunModel';
 import type { BotBrain } from './bot';
 import { Look, randomLook, resolveLook } from './looks';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const TEAM_COLORS = [0x3b82f6, 0xef4444] as const;
 export const TEAM_CSS = ['#4f93ff', '#ff5a5a'] as const;
@@ -27,8 +28,23 @@ function part(mat: THREE.Material, sx: number, sy: number, sz: number, x: number
   return m;
 }
 
+/** Many small boxes of one material baked into a single mesh (one draw call for all the gear). */
+type Bit = [number, number, number, number, number, number];
+function bits(mat: THREE.Material, list: Bit[], geos: THREE.BufferGeometry[]): THREE.Mesh {
+  const m4 = new THREE.Matrix4();
+  const parts = list.map(([sx, sy, sz, x, y, z]) => box.clone().applyMatrix4(m4.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz))));
+  const geo = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
+  geos.push(geo);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  return mesh;
+}
+
 export type { HatStyle } from './looks';
-export type Gesture = 'none' | 'idle' | 'wave' | 'cheer' | 'dance' | 'salute' | 'spin' | 'flex';
+export type Gesture = 'none' | 'idle' | 'wave' | 'cheer' | 'dance' | 'salute' | 'spin' | 'flex'
+  | 'bow' | 'pump' | 'gunspin' | 'floss' | 'backflip';
+const HAPPY_GESTURES = new Set<Gesture>(['cheer', 'dance', 'wave', 'flex', 'spin', 'salute', 'bow', 'pump', 'gunspin', 'floss', 'backflip']);
 
 /** Blocky Roblox-style character built from boxes. Faces +z. */
 export class CharacterModel {
@@ -52,6 +68,10 @@ export class CharacterModel {
   private reloadBlend = 0;
   private flinchT = 0;
   private gt = Math.random() * 10;
+  private geos: THREE.BufferGeometry[] = [];
+  /** mouth / brow variants for the face expressions (null for masks and helmets) */
+  private face: { base: THREE.Group; happy: THREE.Group; hurt: THREE.Group; brows: THREE.Mesh[] } | null = null;
+  private hurtT = 0;
 
   constructor(teamColor: number, weapon: WeaponDef, lookIn: Look = randomLook(), scale = 1) {
     const look = resolveLook(lookIn);
@@ -87,15 +107,18 @@ export class CharacterModel {
         if (color === dark) add(part(white, 0.05, 0.06, 0.03, ex + 0.03, 2.58, 0.425, false));
       }
     };
+    // expressive faces get brows plus a happy and a hurt mouth that swap in during play
+    const expressive = !['cool', 'ninja', 'robot', 'pirate'].includes(look.face);
+    const base = new THREE.Group();
+    const mouthAdd = (...o: THREE.Object3D[]) => (expressive ? base.add(...o) : add(...o));
     switch (look.face) {
       case 'grin':
         eyes(dark);
-        add(part(dark, 0.4, 0.14, 0.03, 0, 2.3, 0.41, false), part(white, 0.34, 0.06, 0.03, 0, 2.33, 0.42, false));
+        mouthAdd(part(dark, 0.4, 0.14, 0.03, 0, 2.3, 0.41, false), part(white, 0.34, 0.06, 0.03, 0, 2.33, 0.42, false));
         break;
       case 'serious':
         eyes(dark, 0.14);
-        add(part(dark, 0.22, 0.05, 0.03, 0, 2.3, 0.41, false));
-        add(part(dark, 0.18, 0.04, 0.03, -0.17, 2.66, 0.41, false), part(dark, 0.18, 0.04, 0.03, 0.17, 2.66, 0.41, false));
+        mouthAdd(part(dark, 0.22, 0.05, 0.03, 0, 2.3, 0.41, false));
         break;
       case 'cool':
         add(part(dark, 0.7, 0.14, 0.04, 0, 2.54, 0.42, false));
@@ -103,7 +126,7 @@ export class CharacterModel {
         break;
       case 'surprised':
         eyes(dark, 0.24);
-        add(part(dark, 0.12, 0.14, 0.03, 0, 2.29, 0.41, false));
+        mouthAdd(part(dark, 0.12, 0.14, 0.03, 0, 2.29, 0.41, false));
         break;
       case 'ninja':
         add(part(dark, 0.86, 0.82, 0.82, 0, 2.46, 0));
@@ -122,8 +145,31 @@ export class CharacterModel {
         break;
       default:
         eyes(dark);
-        add(part(dark, 0.3, 0.05, 0.03, 0, 2.3, 0.41, false));
-        add(part(dark, 0.05, 0.08, 0.03, -0.16, 2.33, 0.41, false), part(dark, 0.05, 0.08, 0.03, 0.16, 2.33, 0.41, false));
+        mouthAdd(part(dark, 0.3, 0.05, 0.03, 0, 2.3, 0.41, false));
+        mouthAdd(part(dark, 0.05, 0.08, 0.03, -0.16, 2.33, 0.41, false), part(dark, 0.05, 0.08, 0.03, 0.16, 2.33, 0.41, false));
+    }
+    const masked = look.hat === 'astronaut' || look.hat === 'knight' || look.face === 'ninja' || look.face === 'robot';
+    if (!masked) {
+      // nose and cheeks
+      add(part(this.mat(new THREE.Color(look.skin).offsetHSL(0, 0.05, -0.08).getHex()), 0.12, 0.12, 0.06, 0, 2.42, 0.42, false));
+      if (look.face !== 'cool') for (const cx of [-0.27, 0.27]) add(part(this.mat(new THREE.Color(look.skin).lerp(new THREE.Color(0xff7a7a), 0.35).getHex()), 0.12, 0.06, 0.02, cx, 2.38, 0.405, false));
+    }
+    if (expressive && !masked) {
+      const brows: THREE.Mesh[] = [];
+      for (const bx of [-0.17, 0.17]) {
+        const b = part(look.face === 'serious' ? dark : this.mat(0x3a2a20), 0.2, 0.05, 0.03, bx, 2.68, 0.41, false);
+        if (look.face === 'serious') b.rotation.z = bx < 0 ? -0.25 : 0.25;
+        b.userData.base = b.rotation.z;
+        brows.push(b);
+        add(b);
+      }
+      const happy = new THREE.Group();
+      happy.add(part(dark, 0.36, 0.16, 0.03, 0, 2.29, 0.41, false), part(white, 0.3, 0.05, 0.03, 0, 2.34, 0.42, false), part(this.mat(0xe85a6a), 0.16, 0.05, 0.03, 0, 2.24, 0.42, false));
+      const hurt = new THREE.Group();
+      for (const [hx, hy] of [[-0.12, 2.28], [-0.04, 2.31], [0.04, 2.28], [0.12, 2.31]] as const) hurt.add(part(dark, 0.09, 0.05, 0.03, hx, hy, 0.41, false));
+      happy.visible = hurt.visible = false;
+      add(base, happy, hurt);
+      this.face = { base, happy, hurt, brows };
     }
 
     // ---- head wear
@@ -186,10 +232,34 @@ export class CharacterModel {
       add(part(this.mat(look.torso !== undefined ? teamColor : team.clone().multiplyScalar(0.75).getHex()), 1.02, 1.3, 0.08, 0, 1.4, -0.34));
     }
 
+    // ---- gear: chest pockets, collar, belt pouches, a small pack with straps
+    const shirtDark = this.mat(new THREE.Color(look.torso ?? teamColor).offsetHSL(0, 0, -0.1).getHex());
+    const pouch = this.mat(team.clone().multiplyScalar(0.45).lerp(new THREE.Color(0x6b5a3a), 0.5).getHex());
+    const shirtBits: Bit[] = [[0.26, 0.22, 0.04, -0.25, 1.62, 0.29], [0.26, 0.22, 0.04, 0.25, 1.62, 0.29]];
+    if (look.accessory !== 'scarf') shirtBits.push([0.6, 0.1, 0.5, 0, 2.06, 0]);
+    add(bits(shirtDark, shirtBits, this.geos));
+    const pouches: Bit[] = [[0.22, 0.22, 0.14, -0.38, 1.02, 0.3], [0.22, 0.22, 0.14, 0.38, 1.02, 0.3], [0.2, 0.24, 0.16, -0.56, 1.0, 0.05]];
+    const pack = look.accessory === 'none';
+    if (pack) pouches.push([0.64, 0.58, 0.26, 0, 1.6, -0.4], [0.5, 0.16, 0.1, 0, 1.36, -0.55]);
+    add(bits(pouch, pouches, this.geos));
+    if (pack) add(bits(dark, [[0.1, 0.92, 0.04, -0.28, 1.6, 0.29], [0.1, 0.92, 0.04, 0.28, 1.6, 0.29], [0.1, 0.6, 0.62, -0.28, 1.95, 0], [0.1, 0.6, 0.62, 0.28, 1.95, 0]], this.geos));
+    // knee pads, a holster on the right thigh and lighter soles
+    const sole = this.mat(0x5a5f6b);
+    for (const leg of [this.legL, this.legR]) {
+      leg.add(bits(gear, [[0.38, 0.22, 0.08, 0, -0.5, 0.27]], this.geos));
+      leg.add(bits(sole, [[0.54, 0.06, 0.62, 0, -0.98, 0.04]], this.geos));
+    }
+    this.legR.add(bits(dark, [[0.14, 0.34, 0.3, 0.3, -0.26, 0.02]], this.geos));
+
+    const gloves = look.hat === 'robot' || look.hat === 'knight' ? shirt : this.mat(0x2b2f3a);
     for (const [arm, x, rz] of [[this.armR, 0.72, 0], [this.armL, -0.72, -0.45]] as const) {
       arm.position.set(x, 1.95, 0);
       arm.add(part(shirt, 0.4, 0.42, 0.4, 0, -0.2, 0));
-      arm.add(part(look.hat === 'robot' || look.hat === 'knight' ? shirt : skin, 0.36, 0.56, 0.36, 0, -0.66, 0));
+      arm.add(part(look.hat === 'robot' || look.hat === 'knight' ? shirt : skin, 0.36, 0.48, 0.36, 0, -0.62, 0));
+      // sleeve cuff, a glove with a thumb
+      arm.add(bits(shirtDark, [[0.42, 0.1, 0.42, 0, -0.4, 0]], this.geos));
+      arm.add(part(gloves, 0.4, 0.26, 0.4, 0, -0.98, 0));
+      arm.add(bits(gloves, [[0.12, 0.16, 0.14, x > 0 ? -0.2 : 0.2, -0.92, 0.12]], this.geos));
       arm.rotation.set(-Math.PI / 2, 0, rz);
     }
 
@@ -250,6 +320,8 @@ export class CharacterModel {
     this.gun.position.x = 0.4;
     this.body.rotation.y = 0;
     this.body.scale.y = 1;
+    this.body.position.x = this.body.position.z = 0;
+    this.body.rotation.z = 0;
     if (g === 'none') return;
     // relaxed 'low ready': gun angled down across the body instead of a stiff T-pose
     this.armR.rotation.set(-0.95 + Math.sin(t * 2.2) * 0.03, 0, 0.35);
@@ -283,12 +355,73 @@ export class CharacterModel {
       this.body.scale.set(1.04 + Math.sin(t * 6) * 0.03, 1, 1.04);
     } else if (g === 'salute') {
       this.armL.rotation.set(-Math.PI * 0.72, 0.4, 0.95);
+    } else if (g === 'bow') {
+      // deep theatrical bow, free hand across the chest
+      const k = Math.max(0, Math.sin(((t % 2.4) / 2.4) * Math.PI)) ** 0.6;
+      const a = k * 0.75, hip = 1.0;
+      this.body.rotation.x = a;
+      this.body.position.y = hip - hip * Math.cos(a);
+      this.body.position.z = hip * Math.sin(a) * 0.4;
+      this.armL.rotation.set(-1.2, 0.6, 0.9);
+    } else if (g === 'pump') {
+      // jumping fist pumps
+      const j = Math.abs(Math.sin(t * 5));
+      this.body.position.y = j * 0.55;
+      this.armL.rotation.set(-Math.PI * 0.95 + (1 - j) * 0.5, 0, -0.25);
+      this.armR.rotation.set(-Math.PI * 0.8, 0, 0.1);
+      this.gun.rotation.set(-0.3, 0, 0);
+      this.legL.rotation.x = -j * 0.5;
+      this.legR.rotation.x = -j * 0.2;
+    } else if (g === 'gunspin') {
+      // twirl the gun like a cowboy, then a quick pose
+      const c = t % 2.6;
+      this.armR.rotation.set(-1.25, 0, 0.15);
+      this.gun.position.x = 0.4;
+      if (c < 1.8) this.gun.rotation.set(-c * 16, 0, 0);
+      else {
+        this.gun.rotation.set(-Math.PI / 2, 0, 0);
+        this.armR.rotation.set(-Math.PI * 0.9, 0, 0.2);
+      }
+      this.armL.rotation.set(-0.3, 0, -0.5);
+      this.body.rotation.y = Math.sin(t * 1.5) * 0.15;
+    } else if (g === 'floss') {
+      const w = Math.sin(t * 9);
+      this.body.position.x = -w * 0.18;
+      this.body.rotation.z = w * 0.08;
+      this.armL.rotation.set(-0.25, 0, -0.2 + w * 0.7);
+      this.armR.rotation.set(-0.25, 0, -0.2 + w * 0.7);
+      this.gun.rotation.set(1.2, 0, 0);
+      this.legL.rotation.x = 0;
+      this.legR.rotation.x = 0;
+    } else if (g === 'backflip') {
+      // crouch, flip, land, arms up
+      const c = t % 2.4, mid = 1.4;
+      let a = 0, jump = 0, crouch = 0;
+      if (c < 0.3) crouch = Math.sin((c / 0.3) * Math.PI) * 0.18;
+      else if (c < 1.0) {
+        const u = (c - 0.3) / 0.7;
+        a = -u * Math.PI * 2;
+        jump = Math.sin(u * Math.PI) * 1.5;
+      }
+      this.body.rotation.x = a;
+      this.body.position.y = jump - crouch + mid - mid * Math.cos(a);
+      this.body.position.z = -mid * Math.sin(a);
+      this.body.scale.y = 1 - crouch;
+      if (c >= 1.0) {
+        this.armL.rotation.set(-Math.PI * 0.95, 0, -0.3);
+        this.armR.rotation.set(-Math.PI * 0.85, 0, 0.2);
+        this.gun.rotation.set(0, 0, 0);
+        this.gun.position.x = 0.4;
+      } else {
+        this.armL.rotation.set(-Math.PI * 0.6, 0, -0.6);
+      }
     }
   }
 
   /** short lean-back when hit */
   flinch(): void {
     this.flinchT = 0.2;
+    this.hurtT = 0.6;
   }
 
   /** Soft warm tint that fades out, instead of a hard white blink. */
@@ -296,7 +429,27 @@ export class CharacterModel {
     this.flashT = FLASH_TIME;
   }
 
+  /** happy while celebrating, grimacing for a moment after a hit */
+  private updateFace(dt: number): void {
+    const f = this.face;
+    if (!f) return;
+    this.hurtT = Math.max(0, this.hurtT - dt);
+    const happy = this.hurtT <= 0 && HAPPY_GESTURES.has(this.gesture);
+    const hurt = this.hurtT > 0;
+    f.base.visible = !happy && !hurt;
+    f.happy.visible = happy;
+    f.hurt.visible = hurt;
+    f.brows.forEach((b, i) => {
+      const side = i === 0 ? -1 : 1;
+      b.position.y = 2.68 + (happy ? 0.05 : 0) + (hurt ? 0.02 : 0);
+      if (hurt) b.rotation.z = side * -0.35;
+      else if (happy) b.rotation.z = side * 0.12;
+      else b.rotation.z = b.userData.base as number;
+    });
+  }
+
   update(dt: number, speed01: number): void {
+    this.updateFace(dt);
     if (speed01 > 0.05) this.phase += dt * 13 * speed01;
     else this.phase *= Math.max(0, 1 - dt * 10);
     const s = Math.sin(this.phase) * 0.75 * Math.min(1, speed01 * 1.3);
@@ -345,6 +498,7 @@ export class CharacterModel {
 
   dispose(): void {
     for (const m of this.mats) m.dispose();
+    for (const g of this.geos) g.dispose();
   }
 }
 
@@ -484,6 +638,11 @@ export class Actor {
   shieldHp = 0;
   shieldMesh: THREE.Mesh | null = null;
   wantGrenade = false;
+  /** where a bot wants its grenade to land (players aim themselves) */
+  grenadeAt: THREE.Vector3 | null = null;
+  /** who hurt this character last, and when (bots use it to protect each other) */
+  lastAttacker: Actor | null = null;
+  lastHurtAt = -99;
   /** 0..1, fills with damage dealt */
   superCharge = 0;
   wantSuper = false;

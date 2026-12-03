@@ -31,6 +31,8 @@ export interface Progress {
   claimed: number[];
   skins: string[];
   emotes: string[];
+  /** chosen podium celebration */
+  victory?: VictoryId;
   /** weapon id -> equipped skin id */
   weaponSkins: Record<string, string>;
   stats: { matches: number; wins: number; kills: number; deaths: number; crits: number; weaponKills: Record<string, number> };
@@ -68,6 +70,17 @@ export const EMOTES = [
   { id: 'flex', name: 'Flex', icon: '💪' },
 ] as const;
 export type EmoteId = (typeof EMOTES)[number]['id'];
+
+/** Celebrations your hero does on the podium after a win; they unlock with pass tiers. */
+export const VICTORIES = [
+  { id: 'cheer', name: 'Cheer', icon: '🎉', tier: 0 },
+  { id: 'bow', name: 'Bow', icon: '🙇', tier: 0 },
+  { id: 'pump', name: 'Fist pump', icon: '✊', tier: 3 },
+  { id: 'gunspin', name: 'Gun twirl', icon: '🤠', tier: 7 },
+  { id: 'floss', name: 'Floss', icon: '🕺', tier: 12 },
+  { id: 'backflip', name: 'Backflip', icon: '🤸', tier: 20 },
+] as const;
+export type VictoryId = (typeof VICTORIES)[number]['id'];
 
 export type Reward =
   | { kind: 'cash'; amount: number }

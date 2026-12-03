@@ -1249,6 +1249,12 @@ export class Game {
       to = this.aimPoint.clone();
       const d = to.distanceTo(a.pos);
       if (d > 13) to.sub(a.pos).multiplyScalar(13 / d).add(a.pos);
+    } else if (a.grenadeAt) {
+      // bots pick their spot: behind cover, into a group, where someone will run to
+      to = a.grenadeAt.clone();
+      a.grenadeAt = null;
+      const d = to.distanceTo(a.pos);
+      if (d > GRENADE_RANGE) to.sub(a.pos).multiplyScalar(GRENADE_RANGE / d).add(a.pos);
     } else {
       const t = this.nearestVisibleEnemy(a, 14);
       to = t ? t.pos.clone() : new THREE.Vector3(a.pos.x + Math.sin(a.facing) * 9, 0, a.pos.z + Math.cos(a.facing) * 9);
@@ -1569,6 +1575,8 @@ export class Game {
       this.sfx.hurt();
     }
     v.brain?.alert(by.pos);
+    v.lastAttacker = by;
+    v.lastHurtAt = this.time;
     this.net?.send({ t: 'hit', v: this.actors.indexOf(v), by: this.actors.indexOf(by), n: Math.round(amount), c: crit, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, s: false });
     if (v.hp <= 0) this.kill(v, by);
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { toon } from '../game/toon';
 import gsap from 'gsap';
-import { CharacterModel } from '../game/actor';
+import { CharacterModel, type Gesture } from '../game/actor';
 import { buildGun } from '../game/gunModel';
 import { WEAPONS, weaponById } from '../game/weapons';
 import { DEFAULT_LOOK, Look } from '../game/looks';
@@ -483,7 +483,7 @@ export class MenuScene {
   }
 
   /** Winners on the podium, cheering, with confetti. Order: 1st, 2nd, 3rd. */
-  showPodium(entries: { look: Look; team: 0 | 1; weapon: string; mvp?: boolean }[]): void {
+  showPodium(entries: { look: Look; team: 0 | 1; weapon: string; mvp?: boolean; move?: Gesture }[]): void {
     for (const m of this.podiumCrew) {
       this.scene.remove(m.root);
       m.dispose();
@@ -495,7 +495,7 @@ export class MenuScene {
       const m = new CharacterModel(e.team === 0 ? 0x3b82f6 : 0xef4444, weaponById(e.weapon), e.look);
       m.root.position.set(PODIUM_X + spots[i][0], spots[i][1], 0);
       m.root.rotation.y = i === 1 ? 0.3 : i === 2 ? -0.3 : 0;
-      m.gesture = moves[i];
+      m.gesture = e.move ?? moves[i];
       if (e.mvp) {
         // floating gold MVP sign over the best player of the match
         const sign = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -539,7 +539,7 @@ export class MenuScene {
   }
 
   /** Lobby emote: the hero performs it for a few seconds. */
-  playEmote(g: 'wave' | 'salute' | 'cheer' | 'dance' | 'spin' | 'flex'): void {
+  playEmote(g: Gesture): void {
     this.hero.gesture = g;
     this.emoteUntil = this.t + 3.2;
   }
