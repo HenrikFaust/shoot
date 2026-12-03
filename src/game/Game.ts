@@ -65,6 +65,8 @@ type Sound = 'chime' | 'grab' | 'stolen' | 'capture' | 'lost' | 'return' | 'none
 
 const STREAK_NAMES: Record<number, string> = { 3: 'KILLING SPREE', 5: 'UNSTOPPABLE', 8: 'RAMPAGE', 12: 'LEGENDARY' };
 const MULTI_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'MEGA KILL'];
+/** gold, orange, red, purple: matches the banner colours in style.css */
+const MULTI_COLORS = [0, 0, 0xffd23f, 0xff8a1f, 0xff4a4a, 0xc86bff];
 
 export interface MatchResult {
   winner: -1 | 0 | 1;
@@ -281,6 +283,8 @@ export class Game {
     }
     this.player = this.actors[opts.roster ? opts.localIndex ?? 0 : 0];
     this.player.human = true;
+    // nobody stands anywhere yet: each spawn only sees the ones placed before it
+    for (const a of this.actors) a.alive = false;
     for (const a of this.actors) this.respawn(a, true);
     this.mode.init(this);
     this.placeHealthPacks(this.mode.healthPairs);
@@ -641,16 +645,36 @@ export class Game {
     let bestScore = -Infinity;
     for (const s of this.map.spawns[a.team]) {
       let minD = 999;
+      let crowd = 0;
+      let mateD = 999;
       for (const o of this.actors) {
-        if (o.alive && o.squad !== a.squad && o !== a) minD = Math.min(minD, o.pos.distanceTo(s));
+        if (!o.alive || o === a) continue;
+        const d = o.pos.distanceTo(s);
+        if (o.squad !== a.squad) minD = Math.min(minD, d);
+        else {
+          mateD = Math.min(mateD, d);
+          // a teammate already stands on this spawn tile: pick another one
+          if (d < 1.3) crowd++;
+        }
       }
-      const score = minD + Math.random() * 6;
+      // match start: the team stays together, side by side; later: far from enemies
+      const score = initial
+        ? Math.random() * 2 - crowd * 40 - (mateD < 999 ? mateD : 0)
+        : minD + Math.random() * 6 - crowd * 40;
       if (score > bestScore) {
         bestScore = score;
         best = s;
       }
     }
-    a.pos.set(best.x + (Math.random() - 0.5) * 1.2, 0, best.z + (Math.random() - 0.5) * 1.2);
+    a.pos.set(best.x + (Math.random() - 0.5) * 0.7, 0, best.z + (Math.random() - 0.5) * 0.7);
+    // more players than free tiles: step to the side of whoever is already there
+    for (let tries = 0; tries < 8; tries++) {
+      const blocker = this.actors.find((o) => o !== a && o.alive && o.pos.distanceTo(a.pos) < 1.3);
+      if (!blocker) break;
+      const ang = Math.random() * Math.PI * 2;
+      const nx = best.x + Math.sin(ang) * 1.8, nz = best.z + Math.cos(ang) * 1.8;
+      if (!this.map.solidAt(nx, nz)) a.pos.set(nx, 0, nz);
+    }
     a.vel.set(0, 0, 0);
     a.hp = a.maxHp;
     a.armor = 0;
@@ -1082,8 +1106,16 @@ export class Game {
     const text = this.multi >= 2 ? MULTI_NAMES[Math.min(this.multi, 5)] : STREAK_NAMES[this.streak];
     if (!text) return;
     const sub = this.multi >= 2 ? `${this.streak} kills in a row` : `${this.streak} kills without dying`;
-    this.hud.streak(text, sub);
+    const tier = this.multi >= 2 ? Math.min(this.multi, 5) : 0;
+    this.hud.streak(text, sub, tier, this.multi);
     this.sfx.streak(Math.min(this.multi >= 2 ? this.multi : 2, 5));
+    if (tier) {
+      // the bigger the multi-kill, the harder the screen punches
+      this.addShake(0.12 * tier);
+      if (!this.net) this.hitstop = Math.max(this.hitstop, 0.06 + 0.03 * tier);
+      this.vfx.sparkleRing(this.player.pos, MULTI_COLORS[tier]);
+      this.buzz([30, 30, 30, 30, 60 + tier * 15]);
+    }
   }
 
   /** Bushes hide you unless you shoot or an enemy stands right next to you. */
@@ -1730,7 +1762,7 @@ export class Game {
 
   private updateHud(now: number): void {
     const p = this.player, w = p.weapon;
-    this.hud.setScores(this.mode.scores, this.mode.goalText);
+    this.hud.setScores(this.mode.scores, this.mode.goalText, this.mode.scoreLabels);
     this.hud.setObjectives(this.mode.objectives?.(this) ?? null);
     this.hud.setTimer(this.mode.timeLeft, this.mode.name !== 'Mission');
     this.hud.setHp(p.hp, p.maxHp);

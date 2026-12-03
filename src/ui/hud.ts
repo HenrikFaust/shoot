@@ -33,6 +33,9 @@ export class Hud {
   private switcher = $('weaponSwitch');
   private ammo = $('ammo');
   private reloadBar = $('reloadBar');
+  private weaponEl = $('weapon');
+  private reloadBtn = $('reloadBtn');
+  private wasReloading = false;
   private floaters = $('floaters');
   private crosshair = $('crosshair');
   private vignette = $('vignette');
@@ -77,8 +80,15 @@ export class Hud {
     }
   }
 
-  setScores(s: [number, number], goal: string): void {
+  setScores(s: [number, number], goal: string, labels?: [string, string]): void {
     const a = String(s[0]), b = String(s[1]);
+    const lk = labels ? labels.join('|') : '';
+    if (this.last.labels !== lk) {
+      this.last.labels = lk;
+      this.scorebar.classList.toggle('labelled', !!labels);
+      this.scoreA.dataset.label = labels?.[0] ?? '';
+      this.scoreB.dataset.label = labels?.[1] ?? '';
+    }
     if (this.last.sa !== a && this.last.sa !== undefined) this.bump(this.scoreA);
     if (this.last.sb !== b && this.last.sb !== undefined) this.bump(this.scoreB);
     this.text(this.scoreA, 'sa', a);
@@ -132,13 +142,21 @@ export class Hud {
     document.body.classList.toggle('has-minimap', on);
   }
 
-  streak(title: string, sub: string): void {
-    this.streakEl.innerHTML = `<b></b><small></small>`;
-    this.streakEl.querySelector('b')!.textContent = title;
-    this.streakEl.querySelector('small')!.textContent = sub;
-    this.streakEl.classList.remove('show');
-    void this.streakEl.offsetWidth;
-    this.streakEl.classList.add('show');
+  streak(title: string, sub: string, tier = 0, count = 0): void {
+    const el = this.streakEl;
+    el.className = tier ? `t${tier}` : '';
+    // multi-kills: rays behind the words and one pip per kill
+    const pips = tier ? `<div class="sk-pips">${'<i></i>'.repeat(Math.min(count, 6))}</div>` : '';
+    el.innerHTML = `${tier ? '<div class="sk-rays"></div>' : ''}<b></b>${pips}<small></small>`;
+    el.querySelector('b')!.textContent = title;
+    el.querySelector('small')!.textContent = sub;
+    void el.offsetWidth;
+    el.classList.add('show');
+    if (tier) {
+      this.root.classList.remove('multiflash');
+      void this.root.offsetWidth;
+      this.root.classList.add('multiflash');
+    }
     this.streakT = 2;
   }
 
@@ -210,9 +228,22 @@ export class Hud {
 
   /** reload < 0 means not reloading, otherwise progress 0..1 */
   setAmmo(ammo: number, mag: number, reload: number): void {
-    this.text(this.ammo, 'ammo', reload >= 0 ? 'Reloading…' : `${ammo} / ${mag}`);
-    this.ammo.classList.toggle('empty', ammo === 0 || reload >= 0);
-    this.reloadBar.style.width = reload >= 0 ? `${reload * 100}%` : '0%';
+    const reloading = reload >= 0;
+    this.text(this.ammo, 'ammo', reloading ? 'RELOAD' : `${ammo} / ${mag}`);
+    this.ammo.classList.toggle('empty', ammo === 0 || reloading);
+    this.reloadBar.style.width = reloading ? `${reload * 100}%` : '0%';
+    if (reloading !== this.wasReloading) {
+      this.wasReloading = reloading;
+      this.weaponEl.classList.toggle('reloading', reloading);
+      if (!reloading && ammo > 0) {
+        // fresh magazine: the ammo count pops
+        this.weaponEl.classList.remove('reloaded');
+        void this.weaponEl.offsetWidth;
+        this.weaponEl.classList.add('reloaded');
+      }
+    }
+    if (reloading) this.reloadBtn.style.setProperty('--rl', `${Math.round(reload * 360)}deg`);
+    this.reloadBtn.classList.toggle('busy', reloading);
   }
 
   killfeed(by: Actor | null, victim: Actor, weapon: string): void {

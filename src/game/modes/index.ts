@@ -22,7 +22,7 @@ export const MODES: ModeInfo[] = [
   { id: 'flag', name: 'Capture the Flag', desc: 'Steal the red flag · 3 captures', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zone Control', desc: 'Hold the zone in the middle · 100 points', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Gun Game', desc: 'A new weapon every 2 kills', icon: '🔫', ready: true },
-  { id: 'last', name: 'Showdown', desc: '5 duos · power cubes · poison gas', icon: '☠️', ready: true },
+  { id: 'last', name: 'Showdown', desc: '6 duos · power cubes · poison gas', icon: '☠️', ready: true },
   { id: 'sabotage', name: 'Sabotage', desc: 'Plant or defuse the bomb', icon: '💣', ready: false },
   { id: 'gold', name: 'Gold Rush', desc: 'Collect and hold 10 gold blocks', icon: '🟨', ready: false },
   { id: 'lava', name: 'Floor is Lava', desc: 'The floor vanishes block by block', icon: '🌋', ready: false },
@@ -44,6 +44,8 @@ export interface GameMode {
   /** weapon ids bots pick from in this mode */
   readonly botWeapons?: string[];
   scores: [number, number];
+  /** small captions under the two score boxes (Showdown: your duo / duos left) */
+  readonly scoreLabels?: [string, string];
   /** shown as the HUD timer */
   timeLeft: number;
   init(g: Game): void;
@@ -429,16 +431,18 @@ class GunLadder implements GameMode {
 
 // ------------------------------------------------------------------ Last block
 
-const SQUADS = 5;
-const SQUAD_NAMES = ['Your duo', 'Duo Bolt', 'Duo Brick', 'Duo Pixel', 'Duo Voxel'];
+export const SHOWDOWN_SQUADS = 6;
+const SQUADS = SHOWDOWN_SQUADS;
+const SQUAD_NAMES = ['Your duo', 'Duo Bolt', 'Duo Brick', 'Duo Pixel', 'Duo Voxel', 'Duo Turbo'];
 
-/** Brawl-Stars-style Showdown: 5 duos, smash power boxes for cubes, poison gas closes in. */
+/** Showdown: 6 duos, smash power boxes for cubes, poison gas closes in. */
 class Showdown implements GameMode {
   readonly armorPairs = 1;
   readonly name = 'Showdown';
-  readonly teamSizes: [number, number] = [2, 8];
+  readonly teamSizes: [number, number] = [2, (SQUADS - 1) * 2];
   readonly healthPairs = 2;
-  scores: [number, number] = [2, 8];
+  readonly scoreLabels: [string, string] = ['Your duo', 'Duos left'];
+  scores: [number, number] = [2, SQUADS];
   timeLeft = 210;
   radius = 40;
   private elapsed = 0;
@@ -451,7 +455,7 @@ class Showdown implements GameMode {
   private poisonedAt = 0;
 
   get goalText(): string {
-    return `${this.squadsAlive} duos left · ⚡ power cubes make you stronger`;
+    return '⚡ Power cubes make you stronger · stay out of the gas';
   }
 
   init(g: Game): void {
@@ -524,8 +528,7 @@ class Showdown implements GameMode {
     g.setPoisoned(playerIn);
     if (playerIn && g.time > this.poisonedAt) this.poisonedAt = g.time + 1;
     const mine = g.actors.filter((a) => a.squad === 0 && a.alive).length;
-    const others = g.actors.filter((a) => a.squad !== 0 && a.alive).length;
-    this.scores = [mine, others];
+    this.scores = [mine, this.squadsAlive];
     if (this.squadsAlive === 1 && this.alive[0] > 0) this.rank = 1;
   }
 

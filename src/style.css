@@ -86,6 +86,14 @@ button {
 .score.blue { background: var(--blue); }
 .score.red { background: var(--red); }
 .score.bump { animation: bump 0.35s ease-out; }
+/* Showdown: captions under the boxes so "2 · 6" reads as your duo / duos left */
+#scorebar.labelled .score { position: relative; }
+#scorebar.labelled .score::after {
+  content: attr(data-label); position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 3px;
+  font-family: var(--body, sans-serif); font-size: 10px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; white-space: nowrap;
+  padding: 1px 6px; border-radius: 6px; background: rgba(20, 26, 38, 0.7); color: #fff; text-shadow: none;
+}
+#scorebar.labelled ~ #goal { margin-top: 14px; }
 @keyframes bump { 0% { transform: scale(1.45); } 100% { transform: scale(1); } }
 #timer {
   font-size: 22px;
@@ -178,7 +186,26 @@ button {
 #ammo { font-size: 32px; }
 #ammo.empty { color: var(--gold); }
 #reloadTrack { height: 5px; width: 110px; margin-left: auto; border-radius: 3px; background: rgba(0, 0, 0, 0.35); overflow: hidden; }
-#reloadBar { height: 100%; width: 0; background: var(--gold); }
+#reloadBar { height: 100%; width: 0; background: var(--gold); border-radius: inherit; }
+#reloadTrack { transition: height 0.15s, opacity 0.15s; opacity: 0.6; }
+/* while reloading: a fat striped bar that fills up, the word RELOAD blinks */
+#weapon.reloading #reloadTrack { height: 9px; opacity: 1; border: 2px solid rgba(20, 26, 38, 0.8); box-sizing: content-box; }
+#weapon.reloading #reloadBar {
+  background: repeating-linear-gradient(-45deg, #ffd23f 0 6px, #ffb21f 6px 12px);
+  background-size: 17px 100%;
+  animation: reloadStripes 0.4s linear infinite;
+}
+@keyframes reloadStripes { to { background-position: 17px 0; } }
+#weapon.reloading #ammo { color: var(--gold); letter-spacing: 2px; animation: reloadBlink 0.5s ease-in-out infinite alternate; }
+@keyframes reloadBlink { from { opacity: 1; } to { opacity: 0.45; } }
+/* fresh magazine: the count pops green for a moment */
+#weapon.reloaded #ammo { animation: reloadedPop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes reloadedPop {
+  0% { transform: scale(1.45); color: #6dff8e; }
+  100% { transform: scale(1); }
+}
+body.touch #weapon #ammo { transform-origin: left center; }
+body:not(.touch) #weapon #ammo { transform-origin: right center; }
 
 #floaters { position: absolute; inset: 0; overflow: hidden; }
 #floaters > div { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; }
@@ -257,6 +284,13 @@ body.touch #touch { display: block; }
   background: rgba(0, 0, 0, 0.45);
   border: 3px solid rgba(255, 255, 255, 0.4);
   font-size: 24px;
+}
+/* the round reload button fills up like a clock while reloading */
+#reloadBtn.busy { border-color: transparent; color: var(--gold); }
+#reloadBtn.busy::before {
+  content: ''; position: absolute; inset: -3px; border-radius: 50%;
+  background: conic-gradient(var(--gold) var(--rl, 0deg), rgba(255, 255, 255, 0.25) 0);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%);
 }
 body.touch #hp { bottom: auto; top: calc(62px + var(--safe-t)); width: 160px; height: 22px; }
 body.touch #weapon { bottom: auto; top: calc(10px + var(--safe-t)); right: auto; left: calc(66px + var(--safe-l)); text-align: left; }
@@ -624,7 +658,12 @@ h2 { margin: 22px 0 10px; font-size: 16px; color: var(--blue-ui); text-transform
 .obj.active::before { content: '▶ '; }
 .obj.done { text-decoration: line-through; }
 .obj.done::before { content: '✔ '; color: #5fe08a; }
-body.touch #objectives { left: auto; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); }
+/* touch: ammo and health sit top left, the minimap top right; the list goes just left of the map */
+body.touch #objectives { left: auto; right: calc(152px + var(--safe-r)); top: calc(10px + var(--safe-t)); max-width: min(300px, calc(var(--vw) * 38)); align-items: flex-end; }
+body.phone.touch #objectives { right: calc(130px + var(--safe-r)); }
+body.touch:not(.has-minimap) #objectives { right: calc(10px + var(--safe-r)); }
+body.touch .obj { font-size: 12px; padding: 4px 10px; }
+body.touch .obj.active { font-size: 13px; }
 
 #centerTitle { font-family: var(--display); }
 #timer, #ammo { font-family: var(--display); }
@@ -831,6 +870,52 @@ body.touch.has-minimap #killfeed { top: calc(104px + var(--safe-t)); }
 #streak b { display: block; font-family: var(--display); font-weight: normal; font-size: clamp(28px, calc(var(--vw) * 5), 54px); color: #ffd23f; -webkit-text-stroke: 2px #18203a; text-shadow: 0 5px 0 #18203a; }
 #streak small { font-size: 15px; color: #fff; text-shadow: 0 2px 0 #000; }
 #streak.show { animation: streakIn 2s ease-out forwards; }
+/* multi-kills: own colour per tier, spinning rays, one pip per kill, a flash at the screen edges */
+#streak { --sk: #ffd23f; }
+#streak.t3 { --sk: #ff8a1f; }
+#streak.t4 { --sk: #ff4a4a; }
+#streak.t5 { --sk: #c86bff; }
+#streak:is(.t2, .t3, .t4, .t5) b { position: relative; color: var(--sk); animation: skStamp 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+#streak.t4 b, #streak.t5 b { font-size: clamp(34px, calc(var(--vw) * 6), 66px); }
+.sk-rays {
+  position: absolute; left: 50%; top: 40%; width: 360px; height: 360px; margin: -180px 0 0 -180px; z-index: -1;
+  background: repeating-conic-gradient(from 0deg, var(--sk) 0 10deg, transparent 10deg 24deg);
+  -webkit-mask: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0.6) 30%, transparent 68%); mask: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0.6) 30%, transparent 68%);
+  opacity: 0.55; animation: skRays 2s linear forwards;
+}
+@keyframes skRays {
+  0% { transform: scale(0.2) rotate(0deg); opacity: 0.9; }
+  20% { transform: scale(1) rotate(30deg); opacity: 0.6; }
+  100% { transform: scale(1.15) rotate(110deg); opacity: 0; }
+}
+@keyframes skStamp {
+  0% { transform: scale(2.6); opacity: 0; letter-spacing: 14px; }
+  55% { transform: scale(0.92); opacity: 1; letter-spacing: 1px; }
+  75% { transform: scale(1.06) translateX(-3px); }
+  88% { transform: scale(1) translateX(3px); }
+  100% { transform: scale(1); }
+}
+.sk-pips { display: flex; justify-content: center; gap: 6px; margin: 2px 0 4px; }
+.sk-pips i {
+  width: 14px; height: 14px; border-radius: 4px; background: var(--sk); border: 2px solid #18203a; box-shadow: 0 2px 0 #18203a;
+  animation: skPip 0.3s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+}
+.sk-pips i:nth-child(2) { animation-delay: 0.08s; }
+.sk-pips i:nth-child(3) { animation-delay: 0.16s; }
+.sk-pips i:nth-child(4) { animation-delay: 0.24s; }
+.sk-pips i:nth-child(5) { animation-delay: 0.32s; }
+.sk-pips i:nth-child(6) { animation-delay: 0.4s; }
+@keyframes skPip { from { transform: scale(0) rotate(-45deg); } }
+#hud::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 90px 20px rgba(255, 210, 63, 0.7);
+}
+#hud.multiflash::after { animation: multiFlash 0.6s ease-out; }
+@keyframes multiFlash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-rays, #hud.multiflash::after { animation: none; display: none; }
+  #streak:is(.t2, .t3, .t4, .t5) b { animation: none; }
+}
 @keyframes streakIn {
   0% { opacity: 0; transform: scale(2.4) rotate(-6deg); }
   12% { opacity: 1; transform: scale(1) rotate(-3deg); }
@@ -1453,6 +1538,8 @@ body.phone.touch #grenadeBtn { left: calc(100% - 252px - var(--safe-r)); top: ca
 body.phone #reloadBtn { right: calc(150px + var(--safe-r)); bottom: auto; top: calc(100% - 168px - var(--safe-b)); width: 44px; height: 44px; font-size: 20px; }
 body.phone #streak b { font-size: 30px; }
 body.phone #streak small { font-size: 12px; }
+body.phone .sk-rays { width: 240px; height: 240px; margin: -120px 0 0 -120px; }
+body.phone .sk-pips i { width: 11px; height: 11px; }
 
 /* match intro fits a short screen */
 body.phone #matchIntro { gap: 8px; padding: 14px calc(24px + var(--safe-r)) 14px calc(24px + var(--safe-l)); }

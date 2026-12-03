@@ -14,7 +14,7 @@ import { mapThumb, renderMapThumbs } from './ui/mapThumbs';
 import { DIFFICULTIES } from './game/bot';
 import { CLASSES, WEAPONS, WeaponClass, dps, levelStats, slotOf, weaponById } from './game/weapons';
 import { MAPS, mapById } from './game/maps';
-import { MODES, createMode } from './game/modes';
+import { MODES, SHOWDOWN_SQUADS, createMode } from './game/modes';
 import { BroadcastRoom } from './net/link';
 import { Member, PARTY_MODES, Party, StartInfo } from './net/party';
 import type { NetPort } from './net/protocol';
@@ -1148,7 +1148,7 @@ function onEnd(r: MatchResult) {
   $('endTitle').className = r.winner === 0 ? 'win' : r.winner === 1 ? 'lose' : '';
   $('endScore').innerHTML = `<span class="blue">${r.scores[0]}</span> : <span class="red">${r.scores[1]}</span>`;
   if (r.placement !== undefined) {
-    $('endTitle').textContent = r.placement === 1 ? 'SHOWDOWN WON!' : `#${r.placement} OF 5`;
+    $('endTitle').textContent = r.placement === 1 ? 'SHOWDOWN WON!' : `#${r.placement} OF ${SHOWDOWN_SQUADS}`;
     $('endTitle').className = r.placement <= 2 ? 'win' : 'lose';
     $('endScore').innerHTML = `<span class="blue">Your duo finished #${r.placement}</span>`;
   }
