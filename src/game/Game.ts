@@ -2203,8 +2203,8 @@ export class Game {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-      else mat?.dispose();
+      // shared, cached materials (containers, crates ...) are still used by the menu and the next match
+      for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) if (!x.userData.shared) x.dispose();
     });
     this.fx.dispose();
     this.vfx.dispose();

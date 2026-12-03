@@ -1154,6 +1154,8 @@ const MARK_MAT = new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: tru
 const LAYOUT_MAT = toon({ color: 0xffffff, vertexColors: true });
 const EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x1a1c24, transparent: true, opacity: 0.5 });
 let labelMat: THREE.MeshBasicMaterial | null = null;
+// cached and shared by every match and the menu: Game.dispose must leave these alone
+for (const m of [MARK_MAT, LAYOUT_MAT, EDGE_MAT]) m.userData.shared = true;
 
 /** A box with one flat colour baked into its vertices, so a whole container is a single mesh. */
 function part(sx: number, sy: number, sz: number, x: number, y: number, z: number, color: THREE.Color): THREE.BufferGeometry {
@@ -1191,6 +1193,7 @@ function cargoLabel(): THREE.MeshBasicMaterial {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   labelMat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false });
+  labelMat.userData.shared = true;
   return labelMat;
 }
 
@@ -1249,7 +1252,7 @@ export function containerMesh(length: number, color: number, stack?: number): TH
 }
 
 /** Wooden pallet with a few oil barrels. */
-function barrelPallet(red: boolean): THREE.Group {
+export function barrelPallet(red: boolean): THREE.Group {
   const root = new THREE.Group();
   const wood = new THREE.Color(0xb07a45), woodDark = new THREE.Color(0x8a5a2e);
   const parts: THREE.BufferGeometry[] = [part(1.7, 0.12, 1.7, 0, 0.18, 0, wood)];
@@ -1485,6 +1488,7 @@ function pieceMat(key: string, make: () => THREE.Material): THREE.Material {
   let m = pieceMats.get(key);
   if (!m) {
     m = make();
+    m.userData.shared = true;
     pieceMats.set(key, m);
   }
   return m;
@@ -1526,7 +1530,7 @@ function wallPiece(len: number, style: BuildStyle, def: MapDef): THREE.Group {
 }
 
 /** Two or three wooden crates stacked on one tile. */
-function crateStack(color: number, tall: boolean): THREE.Group {
+export function crateStack(color: number, tall: boolean): THREE.Group {
   const root = new THREE.Group();
   const mat = pieceMat(`crate-${color}`, () => toon({ color, map: crateTexture() }));
   const add = (sz: number, x: number, y: number, z: number, r: number) => {

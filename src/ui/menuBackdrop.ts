@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toon } from '../game/toon';
 import { modelSized } from '../game/assets';
+import { barrelPallet, containerMesh, crateStack, wallTexture, type BuildStyle } from '../game/map';
 
 /**
  * Animated scenery behind the lobby squad, one per map, so the menu already
@@ -105,6 +106,8 @@ class Kit {
   readonly g = new THREE.Group();
   readonly anims: ((dt: number, t: number) => void)[] = [];
   private mats = new Map<string, THREE.Material>();
+  private texs: THREE.Texture[] = [];
+  private owned: THREE.Object3D[] = [];
 
   mat(color: number, basic = false): THREE.Material {
     const key = `${color}-${basic}`;
@@ -150,34 +153,108 @@ class Kit {
     this.anims.push((dt, t) => p.update(dt, t));
   }
 
+  /** A toon material with the game's wall pattern (bricks, blocks, panels) tiled `rx` x `ry` times. */
+  textured(style: BuildStyle, color: number, rx: number, ry: number): THREE.Material {
+    const key = `tex-${style}-${color}-${rx}-${ry}`;
+    let m = this.mats.get(key);
+    if (!m) {
+      const t = wallTexture(style).clone();
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(rx, ry);
+      t.needsUpdate = true;
+      this.texs.push(t);
+      m = toon({ color, map: t });
+      this.mats.set(key, m);
+    }
+    return m;
+  }
+
   /** House-like block with a darker trim, door and a grid of windows facing the camera. */
-  house(color: number, trim: number, win: number, w: number, h: number, d: number, x: number, z: number, roof?: number): void {
-    this.box(color, w, h, d, x, h / 2, z);
+  house(color: number, trim: number, win: number, w: number, h: number, d: number, x: number, z: number, roof?: number, style?: BuildStyle): void {
+    const body = this.box(color, w, h, d, x, h / 2, z);
+    if (style) body.material = this.textured(style, color, Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
     this.box(trim, w + 0.3, 0.35, d + 0.3, x, h + 0.15, z);
+    // darker foot along the ground
+    this.box(trim, w + 0.12, 0.45, d + 0.12, x, 0.22, z);
     if (roof !== undefined) {
       const r = this.box(roof, w * 0.75, w * 0.75, d + 0.2, x, h + 0.3, z);
       r.rotation.z = Math.PI / 4;
       r.scale.y = w * 0.75;
       r.position.y = h + 0.2;
+    } else {
+      // little rooftop box (water tank / stairwell)
+      this.box(color, Math.min(1.6, w * 0.3), 0.9, 1.2, x + w * 0.22, h + 0.75, z - d * 0.15);
     }
-    this.box(trim, 1, 1.8, 0.12, x, 0.9, z + d / 2 + 0.02);
+    const front = z + d / 2;
+    // door with a frame, a step and a small awning
+    this.box(trim, 1.3, 2.05, 0.1, x, 1.02, front + 0.02);
+    this.box(0x5b3a22, 0.95, 1.8, 0.14, x, 0.9, front + 0.04);
+    this.box(0xc9c2b4, 1.6, 0.18, 0.5, x, 0.09, front + 0.25);
+    const aw = this.box(trim, 1.7, 0.12, 0.7, x, 2.25, front + 0.3);
+    aw.rotation.x = 0.3;
     const cols = Math.max(1, Math.floor(w / 1.8)), rows = Math.max(1, Math.floor((h - 1.6) / 1.6));
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const wx = x - w / 2 + (c + 0.5) * (w / cols);
         if (r === 0 && Math.abs(wx - x) < 0.8) continue;
-        this.box(win, 0.7, 0.8, 0.1, wx, 1.6 + r * 1.6 + 0.4, z + d / 2 + 0.03);
+        const wy = 1.6 + r * 1.6 + 0.4;
+        this.box(0xf4efe6, 0.86, 0.96, 0.08, wx, wy, front + 0.02);
+        this.box(win, 0.66, 0.76, 0.1, wx, wy, front + 0.04);
+        this.box(0xf4efe6, 0.04, 0.76, 0.11, wx, wy, front + 0.05);
+        this.box(trim, 1, 0.12, 0.26, wx, wy - 0.52, front + 0.1);
+        // shutters on the bigger houses
+        if (w >= 6 && cols <= 4) for (const sx of [-0.55, 0.55]) this.box(trim, 0.22, 0.9, 0.06, wx + sx, wy, front + 0.05);
       }
     }
   }
 
+  /** A shipping container like the ones in the game (length along x before `rot`). */
+  container(len: number, color: number, x: number, y: number, z: number, rot = 0, scale = 1.05): THREE.Group {
+    const c = containerMesh(len, color);
+    c.position.set(x, y, z);
+    c.rotation.y = rot;
+    c.scale.setScalar(scale);
+    this.g.add(c);
+    this.owned.push(c);
+    return c;
+  }
+
+  /** Something prebuilt (a crate stack, a barrel pallet ...) placed on the ground. */
+  prop(o: THREE.Object3D, x: number, z: number, rot = 0, scale = 1): THREE.Object3D {
+    o.position.set(x, 0, z);
+    o.rotation.y = rot;
+    o.scale.setScalar(scale);
+    this.g.add(o);
+    this.owned.push(o);
+    return o;
+  }
+
+  /** Wooden crates and blue/red barrels scattered at the given spots. */
+  clutter(spots: [number, number][], crate = 0xc8955a): void {
+    spots.forEach(([x, z], i) => {
+      if (i % 3 === 2) this.prop(barrelPallet(i % 2 === 0), x, z, i * 0.7, 1.1);
+      else this.prop(crateStack(crate, i % 2 === 0), x, z, i * 0.9, 1.25);
+    });
+  }
+
+  /** Street lamp with a warm glowing head. */
+  lamp(x: number, z: number, h = 4): void {
+    this.box(0x2a2f3a, 0.5, 0.3, 0.5, x, 0.15, z);
+    this.box(0x2a2f3a, 0.18, h, 0.18, x, h / 2, z);
+    this.box(0x2a2f3a, 0.9, 0.12, 0.18, x + 0.35, h, z);
+    this.box(0xffe9a0, 0.4, 0.3, 0.4, x + 0.7, h - 0.2, z, this.g, true);
+  }
+
   build(id: string, sky: number, floor: [string, string], fog: [number, number], clouds = true): Backdrop {
-    const { g, anims, mats } = this;
+    const { g, anims, mats, texs, owned } = this;
     return {
       id, group: g, sky, floor, fog, clouds,
       update: (dt, t) => { for (const a of anims) a(dt, t); },
       dispose: () => {
         for (const m of mats.values()) m.dispose();
+        for (const t of texs) t.dispose();
+        // containers, crates and barrels build their own geometry (their materials are shared, keep those)
+        for (const p of owned) p.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose(); });
         g.traverse((o) => {
           if (o instanceof THREE.InstancedMesh) {
             o.dispose();
@@ -236,10 +313,11 @@ function earthTexture(): THREE.CanvasTexture {
 
 function dune(): Backdrop {
   const k = new Kit();
-  k.house(0xe8c38a, 0xc99a5b, 0x6b4a2a, 7, 4.5, 5, -15, -13);
-  k.house(0xf0d29c, 0xc99a5b, 0x6b4a2a, 5, 6.5, 5, -9, -18);
-  k.house(0xe2b97a, 0xb5864a, 0x6b4a2a, 8, 4, 5, 13, -14);
-  k.house(0xf3dcab, 0xc99a5b, 0x5b3a1e, 6, 8, 6, 4, -24);
+  k.house(0xe8c38a, 0xc99a5b, 0x6b4a2a, 7, 4.5, 5, -15, -13, undefined, 'sand');
+  k.house(0xf0d29c, 0xc99a5b, 0x6b4a2a, 5, 6.5, 5, -9, -18, undefined, 'sand');
+  k.house(0xe2b97a, 0xb5864a, 0x6b4a2a, 8, 4, 5, 13, -14, undefined, 'sand');
+  k.house(0xf3dcab, 0xc99a5b, 0x5b3a1e, 6, 8, 6, 4, -24, undefined, 'sand');
+  k.clutter([[8.5, -5.5], [-11.5, -6], [19, -10], [-19.5, -11], [3, -11]]);
   // dome on the tall one
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), k.mat(0x4fb3c9));
   dome.position.set(4, 8.3, -24);
@@ -266,7 +344,7 @@ function dune(): Backdrop {
   // old town wall with battlements and a gate behind the houses
   for (let x = -30; x <= 30; x += 4) {
     if (Math.abs(x - 10) < 2) continue;
-    k.box(0xd9a865, 4, 5, 1.6, x, 2.5, -30);
+    k.box(0xd9a865, 4, 5, 1.6, x, 2.5, -30).material = k.textured('sand', 0xd9a865, 2, 2);
     k.box(0xc9985a, 1.2, 0.9, 1.6, x - 1.2, 5.45, -30);
     k.box(0xc9985a, 1.2, 0.9, 1.6, x + 1.2, 5.45, -30);
   }
@@ -340,13 +418,29 @@ function cargo(): Backdrop {
   const cols = [0xff5a4e, 0x3d8bff, 0xffa53b, 0x3fcf6e, 0xffd23f, 0xa66cff];
   let ci = 0;
   for (const [x, z, n, rot] of [[-14, -12, 3, 0], [-14, -15, 2, 0], [13, -11, 2, Math.PI / 2], [17, -15, 3, Math.PI / 2], [-6, -20, 2, 0]] as const) {
-    for (let i = 0; i < n; i++) {
-      const c = k.box(cols[ci++ % cols.length], 6, 2.6, 2.4, x, 1.3 + i * 2.6, z);
-      c.rotation.y = rot;
-      // door bars on the end facing the camera
-      if (rot === 0) for (let r = -1; r <= 1; r += 2) k.box(0x22252c, 0.1, 2.2, 0.06, x + r * 0.6, 1.3 + i * 2.6, z + 1.23);
-    }
+    for (let i = 0; i < n; i++) k.container(6, cols[ci++ % cols.length], x, i * 2.62, z, rot + (i % 2 ? 0.04 : 0));
   }
+  k.container(4, 0x3d8bff, 9.5, 0, -8, 0.25);
+  k.clutter([[-9, -7], [-17.5, -8.5], [6, -11], [15.5, -6], [-3, -13]]);
+  // concrete quay edge with bollards and lamps
+  for (let x = -24; x <= 24; x += 8) {
+    k.box(0x2a2f3a, 0.6, 0.7, 0.6, x, 0.35, -27.3);
+    k.box(0x2a2f3a, 0.8, 0.15, 0.8, x, 0.75, -27.3);
+  }
+  for (const x of [-20, -4, 12, 22]) k.lamp(x, -25, 5);
+  // forklift parked by the stacks
+  const fork = new THREE.Group();
+  fork.position.set(-9.5, 0, -12);
+  fork.rotation.y = 0.6;
+  k.g.add(fork);
+  k.box(0xffc21a, 2.2, 1, 1.4, 0, 0.8, 0, fork);
+  k.box(0x2a2f3a, 0.1, 1.4, 0.1, -0.5, 2, 0.6, fork);
+  k.box(0x2a2f3a, 0.1, 1.4, 0.1, -0.5, 2, -0.6, fork);
+  k.box(0x2a2f3a, 1.4, 0.1, 1.4, -0.3, 2.7, 0, fork);
+  k.box(0x3a3f4a, 0.15, 2.4, 1.2, 1.2, 1.4, 0, fork);
+  k.box(0x8a8f9a, 1.2, 0.08, 0.2, 1.8, 0.3, 0.35, fork);
+  k.box(0x8a8f9a, 1.2, 0.08, 0.2, 1.8, 0.3, -0.35, fork);
+  for (const [x, z] of [[-0.7, 0.7], [0.7, 0.7], [-0.7, -0.7], [0.7, -0.7]] as const) k.cyl(0x22252c, 0.35, 0.3, x, 0.35, z, fork).rotation.x = Math.PI / 2;
   // gantry crane whose arm swings slowly
   const crane = new THREE.Group();
   crane.position.set(6, 0, -18);
@@ -409,10 +503,19 @@ function cargo(): Backdrop {
 
 function palermo(): Backdrop {
   const k = new Kit();
-  k.house(0xe39a6a, 0xa8573a, 0x2f6b4a, 6, 7, 5, -15, -13, 0xb84a2a);
-  k.house(0xf2c58a, 0xb07a4a, 0x2f6b4a, 5, 9, 5, -9, -19, 0xb84a2a);
-  k.house(0xd97a5a, 0x9a4a32, 0x2f6b4a, 7, 6, 5, 13, -14, 0xa8402a);
-  k.house(0xf0d6a8, 0xb5864a, 0x2f6b4a, 6, 8, 5, 6, -22, 0xb84a2a);
+  k.house(0xe39a6a, 0xa8573a, 0x2f6b4a, 6, 7, 5, -15, -13, 0xb84a2a, 'stucco');
+  k.house(0xf2c58a, 0xb07a4a, 0x2f6b4a, 5, 9, 5, -9, -19, 0xb84a2a, 'stucco');
+  k.house(0xd97a5a, 0x9a4a32, 0x2f6b4a, 7, 6, 5, 13, -14, 0xa8402a, 'stucco');
+  k.house(0xf0d6a8, 0xb5864a, 0x2f6b4a, 6, 8, 5, 6, -22, 0xb84a2a, 'stucco');
+  // balconies with flower boxes
+  for (const [x, y, z] of [[-15, 4.4, -10.5], [13, 4.2, -11.5]] as const) {
+    k.box(0x9a4a32, 2.4, 0.18, 0.8, x, y, z);
+    for (const dx of [-1.1, -0.55, 0, 0.55, 1.1]) k.box(0x2a2f3a, 0.06, 0.7, 0.06, x + dx, y + 0.42, z + 0.36);
+    k.box(0x2a2f3a, 2.4, 0.06, 0.06, x, y + 0.78, z + 0.36);
+    k.box(0x6b3a22, 1.6, 0.25, 0.3, x, y + 0.24, z + 0.2);
+    for (const dx of [-0.6, 0, 0.6]) k.box([0xff5a4e, 0xffd23f, 0xff7ab0][(dx + 0.6) / 0.6 | 0], 0.3, 0.25, 0.25, x + dx, y + 0.48, z + 0.2);
+  }
+  k.clutter([[-8, -7.5], [9, -6], [18.5, -9], [-19, -8]], 0xb5824a);
   // church tower with a bell
   k.box(0xe8dcc4, 3, 13, 3, -1, 6.5, -27);
   const bell = k.box(0xd9a838, 0.9, 0.9, 0.9, -1, 11.6, -25.4);
@@ -483,6 +586,8 @@ function frost(): Backdrop {
     p.position.set(14.8 + u * 2.5 + Math.sin(t + i) * 0.3, 6.8 + u * 6, -19);
     p.scale.setScalar(0.5 + u * 1.6);
   }));
+  k.clutter([[8.5, -9], [-16, -9.5], [17.5, -10]], 0xb08a62);
+  k.lamp(-4, -11, 4);
   // sled with a red seat
   k.box(0xc0392b, 1.8, 0.35, 0.9, -7, 0.45, -7);
   k.box(0x5b3a1e, 2.2, 0.12, 0.12, -7, 0.18, -6.6);
@@ -519,6 +624,7 @@ function temple(): Backdrop {
   const trees = ['tree:tallDark', 'tree:fat', 'tree:detailed', 'tree:palmBend'];
   ([[-11, -9, 6], [12, -10, 7], [17, -15, 8], [-22, -8, 6], [8, -18, 6], [20, -5, 5]] as const).forEach(([x, z, h], i) => k.model(trees[i % 4], h, x, z, i));
   for (const [x, z] of [[-7, -6], [6.5, -5], [14, -4]] as const) k.model('bush:large', 1.6, x, z);
+  k.clutter([[-10, -8], [9.5, -7], [-15, -12.5]], 0x9a7a4a);
   // broken columns
   for (const [x, h] of [[-6, 3], [5.5, 2]] as const) k.box(0xb8c2a0, 0.9, h, 0.9, x, h / 2, -12);
   // green jungle mountains behind the pyramid
@@ -561,6 +667,10 @@ function orbit(): Backdrop {
     earth.rotation.y = t * 0.05;
     moon.position.set(16 + Math.cos(t * 0.1) * 4, 18 + Math.sin(t * 0.1) * 2, -50);
   });
+  // cargo pods waiting on the deck
+  k.container(4, 0xe1e6ee, 7.5, 0, -9, 0.35);
+  k.container(4, 0x3d8bff, -7.5, 0, -10, -0.3);
+  k.clutter([[-18, -8], [17, -7.5]], 0x9aa6b8);
   // station modules and an antenna dish
   k.cyl(0xe1e6ee, 1.6, 9, -13, 1.6, -14).rotation.z = Math.PI / 2;
   k.cyl(0xe1e6ee, 1.6, 6, 13, 1.6, -14).rotation.x = Math.PI / 2;
@@ -611,6 +721,12 @@ function scrapyard(): Backdrop {
   k.box(0x4a7aa8, 4, 1, 2, 0, 0.9, 0, car);
   k.box(0x3a6a98, 2.2, 0.9, 1.8, -0.3, 1.8, 0, car);
   for (const [x, z] of [[-1.3, 1], [1.3, 1], [-1.3, -1], [1.3, -1]] as const) k.cyl(0x22252c, 0.45, 0.4, x, 0.45, z, car).rotation.x = Math.PI / 2;
+  // rusty containers dumped at odd angles, barrel pallets
+  k.container(6, 0x8a3a2a, 17, 0, -9, -0.5);
+  k.container(4, 0x5a6a5a, -16, 0, -8, 0.4).rotation.z = 0.08;
+  k.container(6, 0x9c5a2a, 4, 0, -14, 0.15);
+  k.container(4, 0x4a5a6a, 4.5, 2.62, -14, 0.35);
+  k.clutter([[-5, -10], [13.5, -5], [-19, -12]], 0x9a7a52);
   // tyre stack and barrels
   for (let i = 0; i < 4; i++) k.cyl(0x22252c, 0.7, 0.4, 9, 0.2 + i * 0.42, -7);
   for (const [x, z, c] of [[11, -5, 0xd94a2a], [12, -6.4, 0x3d8bff], [-12, -5, 0xd9a838]] as const) k.cyl(c, 0.55, 1.4, x, 0.7, z);
