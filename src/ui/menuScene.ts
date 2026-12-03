@@ -306,11 +306,10 @@ export class MenuScene {
     this.hero.root.rotation.y = -0.8;
     s.add(this.hero.root);
 
-    const mates: [number, number, number, number][] = [
-      [-2.6, 0, -2.6, -0.1], [2.8, 0, -3.2, -0.7], [-5.5, 0, -7, 0.4], [6, 0, -8, -0.9],
-    ];
+    // just you and two teammates up front: more figures made the lobby feel crowded
+    const mates: [number, number, number, number][] = [[-2.8, 0, -2.4, -0.1], [2.6, 0, -2.6, -0.6]];
     mates.forEach(([x, y, z, r], i) => {
-      const m = new CharacterModel(i < 2 ? 0x3b82f6 : 0xef4444, WEAPONS[(i + 1) % WEAPONS.length]);
+      const m = new CharacterModel(0x3b82f6, WEAPONS[(i + 1) % WEAPONS.length]);
       m.root.position.set(x, y, z);
       m.root.rotation.y = r;
       s.add(m.root);
