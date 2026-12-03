@@ -7,7 +7,7 @@ import { weaponById } from '../weapons';
 import { randomLook } from '../looks';
 import { PoisonGas } from '../gas';
 import { TILE } from '../map';
-import { generateYard } from './yard';
+import { arenaPickups, generateArena } from './yard';
 
 export interface ModeInfo {
   id: string;
@@ -25,8 +25,8 @@ export const MODES: ModeInfo[] = [
   { id: 'flag', name: 'Capture the Flag', desc: 'Steal the red flag · 3 captures', icon: '🚩', ready: true },
   { id: 'zone', name: 'Zone Control', desc: 'Hold the zone in the middle · 100 points', icon: '🎯', ready: true },
   { id: 'ladder', name: 'Gun Game', desc: 'A new weapon every 2 kills', icon: '🔫', ready: true },
-  { id: 'yard', name: 'Container Clash', desc: '2 vs 2 rounds · new yard and gun each round', icon: '📦', ready: true, map: 'yard' },
-  { id: 'last', name: 'Showdown', desc: '6 duos · power cubes · poison gas', icon: '☠️', ready: true },
+  { id: 'yard', name: 'Clash', desc: 'Rounds · a new random arena and gun every round', icon: '📦', ready: true },
+  { id: 'last', name: 'Showdown', desc: '5 duos · power cubes · poison gas', icon: '☠️', ready: true },
   { id: 'sabotage', name: 'Sabotage', desc: 'Plant or defuse the bomb', icon: '💣', ready: false },
   { id: 'gold', name: 'Gold Rush', desc: 'Collect and hold 10 gold blocks', icon: '🟨', ready: false },
   { id: 'lava', name: 'Floor is Lava', desc: 'The floor vanishes block by block', icon: '🌋', ready: false },
@@ -433,7 +433,7 @@ class GunLadder implements GameMode {
   }
 }
 
-// ------------------------------------------------------------------ Container Clash
+// ------------------------------------------------------------------ Clash
 
 /** one gun per round, the same for everyone */
 const YARD_GUNS = ['battle', 'rifle', 'sniper', 'autoshot', 'smg', 'revolver', 'burstrifle', 'shotgun', 'marksman', 'double', 'stinger', 'drum'];
@@ -444,12 +444,13 @@ const MAX_ROUNDS = 11;
 type Phase = 'prep' | 'fight' | 'post';
 
 /**
- * 2 vs 2 in rounds, no respawns: wipe the other duo to win the round, first to 5.
- * Every round the containers land somewhere new and both teams get the same random gun.
+ * 1v1, 2v2 or 3v3 in rounds, no respawns: wipe the other team to win the round, first to 5.
+ * Every round the arena is built anew (containers, walls, crates in the map's style) and
+ * both teams get the same random gun.
  */
-class ContainerClash implements GameMode {
-  readonly name = 'Container Clash';
-  readonly teamSizes: [number, number] = [2, 2];
+class Clash implements GameMode {
+  readonly name = 'Clash';
+  readonly teamSizes: [number, number];
   readonly healthPairs = 0;
   readonly armorPairs = 0;
   readonly target = 5;
@@ -464,6 +465,12 @@ class ContainerClash implements GameMode {
   private gunName = '';
   private roundWinner: -1 | 0 | 1 = -1;
   private lastCount = 0;
+  private roundPickups: Pickup[] = [];
+
+  constructor(size = 2) {
+    const n = Math.min(3, Math.max(1, size));
+    this.teamSizes = [n, n];
+  }
 
   get goalText(): string {
     return `Round ${this.round} · ${this.gunName} round · first to ${this.target}`;
@@ -491,10 +498,21 @@ class ContainerClash implements GameMode {
     this.lastCount = 0;
   }
 
+  /** Same seed, same arena and pickups on every device (pickups keep their list order). */
   private applyLayout(g: Game, seed: number): void {
     if (seed === this.layoutSeed) return;
     this.layoutSeed = seed;
-    g.setLayout(generateYard(g.map, seed));
+    g.setLayout(generateArena(g.map, seed));
+    for (const p of this.roundPickups) {
+      p.active = false;
+      p.respawn = 0;
+      p.mesh.visible = false;
+    }
+    this.roundPickups = arenaPickups(g.map, seed).map((p) => {
+      const pk = g.addPickup(p.kind, p.pos, 0, p.kind === 'health' ? 50 : 0);
+      pk.spawnT = g.time + 0.8;
+      return pk;
+    });
   }
 
   onKill(): void {}
@@ -578,11 +596,11 @@ class ContainerClash implements GameMode {
 
 // ------------------------------------------------------------------ Last block
 
-export const SHOWDOWN_SQUADS = 6;
+export const SHOWDOWN_SQUADS = 5;
 const SQUADS = SHOWDOWN_SQUADS;
-const SQUAD_NAMES = ['Your duo', 'Duo Bolt', 'Duo Brick', 'Duo Pixel', 'Duo Voxel', 'Duo Turbo'];
+const SQUAD_NAMES = ['Your duo', 'Duo Bolt', 'Duo Brick', 'Duo Pixel', 'Duo Voxel'];
 
-/** Showdown: 6 duos, smash power boxes for cubes, poison gas closes in. */
+/** Showdown: 5 duos (one per corner, one in the middle), smash power boxes for cubes, poison gas closes in. */
 class Showdown implements GameMode {
   readonly armorPairs = 1;
   readonly name = 'Showdown';
@@ -611,16 +629,20 @@ class Showdown implements GameMode {
     this.radius = this.startR;
     let k = 0;
     for (const a of g.actors) a.squad = a.team === 0 ? 0 : 1 + Math.floor(k++ / 2);
-    // duos start spread around the island
-    const off = Math.random() * Math.PI * 2;
+    // like Brawl Stars: one duo in each corner and one in the middle; you get a random spot
+    const cx = this.center.x, cz = this.center.z;
     const rx = g.map.worldW * 0.36, rz = g.map.worldH * 0.34;
+    const starts = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].sort(() => Math.random() - 0.5)
+      .map(([sx, sz]) => new THREE.Vector3(cx + sx * rx, 0, cz + sz * rz));
     for (let sq = 0; sq < SQUADS; sq++) {
-      const ang = off + (sq / SQUADS) * Math.PI * 2;
-      const target = new THREE.Vector3(this.center.x + Math.sin(ang) * rx, 0, this.center.z + Math.cos(ang) * rz);
-      g.actors.filter((a) => a.squad === sq).forEach((a, i) => {
-        const p = g.map.randomOpen((q) => q.distanceTo(target) < 4 + i * 2);
+      const target = starts[sq];
+      const placed: THREE.Vector3[] = [];
+      g.actors.filter((a) => a.squad === sq).forEach((a) => {
+        // partners stand next to each other, never inside each other
+        const p = g.map.nearestOpen(target, (q) => placed.every((o) => o.distanceTo(q) > 1.8 && o.distanceTo(q) < 4.5));
+        placed.push(p);
         a.pos.set(p.x, 0, p.z);
-        a.facing = Math.atan2(this.center.x - p.x, this.center.z - p.z);
+        a.facing = Math.atan2(cx - p.x, cz - p.z);
         a.model.root.position.copy(a.pos);
       });
     }
@@ -984,14 +1006,14 @@ class ShootingRange implements GameMode {
   }
 }
 
-export function createMode(id: string, mission?: unknown): GameMode {
+export function createMode(id: string, mission?: unknown, size?: number): GameMode {
   switch (id) {
     case 'range': return new ShootingRange();
     case 'flag': return new CaptureFlag();
     case 'zone': return new ZoneControl();
     case 'ladder': return new GunLadder();
     case 'last': return new Showdown();
-    case 'yard': return new ContainerClash();
+    case 'yard': return new Clash(size);
     case 'mission': return new MissionMode(mission as MissionSpec);
     default: return new TeamDeathmatch();
   }

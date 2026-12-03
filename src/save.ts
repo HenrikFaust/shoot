@@ -16,6 +16,8 @@ export interface CampaignSave {
 export interface QuickSave {
   mode: string;
   map: string;
+  /** Clash: players per team */
+  size?: number;
   difficulty: string;
   /** primary weapon */
   weapon: string;

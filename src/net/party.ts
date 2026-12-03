@@ -18,6 +18,8 @@ export interface PartySettings {
   mode: string;
   map: string;
   difficulty: string;
+  /** Clash: players per team */
+  size?: number;
 }
 
 export interface PartyState {

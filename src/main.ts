@@ -272,6 +272,9 @@ function renderPlay() {
     maps.appendChild(b);
   }
   seg($('playDiffs'), DIFFICULTIES.map((d) => ({ id: d.id, label: d.name })), q.difficulty, (id) => { q.difficulty = id; persist(); renderPlay(); });
+  // Clash: 1 vs 1, 2 vs 2 or 3 vs 3
+  seg($('playSizes'), [1, 2, 3].map((n) => ({ id: String(n), label: `${n} vs ${n}` })), String(q.size ?? 2), (id) => { q.size = Number(id); persist(); renderPlay(); });
+  document.body.classList.toggle('clash-mode', q.mode === 'yard');
   const mode = MODES.find((m) => m.id === q.mode) ?? MODES[0];
   // modes with their own arena: the map picker does not apply
   const map = mapById(mode.map ?? q.map);
@@ -280,7 +283,7 @@ function renderPlay() {
   $('playMapInfo').innerHTML = `<b>${esc(map.name)}</b> ${esc(map.desc)}`;
   menu.setMode(mode.id);
   $('playModeName').textContent = mode.name;
-  $('playModeDesc').textContent = `${mode.desc} · ${map.name}`;
+  $('playModeDesc').textContent = mode.id === 'yard' ? `${q.size ?? 2} vs ${q.size ?? 2} · new arena and gun every round · ${map.name}` : `${mode.desc} · ${map.name}`;
   // Container Clash hands everyone the same random gun each round
   $('playWeapon').textContent = mode.id === 'yard' ? 'Random gun every round' : `${weaponById(q.weapon).name} + ${weaponById(q.secondary).name}`;
   const start = $('playStart') as HTMLButtonElement;
@@ -293,7 +296,8 @@ function renderPlay() {
       const st = party.state.settings;
       const hm = MODES.find((m) => m.id === st.mode) ?? MODES[0];
       $('playModeName').textContent = hm.name;
-      $('playModeDesc').textContent = `${hm.desc} · ${mapById(hm.map ?? st.map).name}`;
+      const hs = st.size ?? 2;
+      $('playModeDesc').textContent = hm.id === 'yard' ? `${hs} vs ${hs} · new arena and gun every round · ${mapById(st.map).name}` : `${hm.desc} · ${mapById(hm.map ?? st.map).name}`;
       menu.setBackdrop(backdropOf(hm.map ?? st.map));
       menu.setMode(hm.id);
       start.disabled = true;
@@ -314,12 +318,12 @@ $('playStart').addEventListener('click', () => {
     }
     syncParty();
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
-    const pm = createMode(q.mode);
+    const pm = createMode(q.mode, undefined, q.size ?? 2);
     const info = party.start(names, pm.botWeapons ?? WEAPONS.map((w) => w.id), pm.teamSizes?.[0] ?? 3);
     if (info) startPartyMatch(info);
     return;
   }
-  startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon, secondary: q.secondary }, null);
+  startMatch({ mode: q.mode, map: q.map, difficulty: q.difficulty, weapon: q.weapon, secondary: q.secondary, teamSize: q.size ?? 2 }, null);
 });
 
 // ---------------------------------------------------------------- friends party
@@ -356,10 +360,10 @@ function syncParty() {
   }
   if (party.isHost) {
     const q = save.quick;
-    const st = JSON.stringify([q.mode, q.map, q.difficulty]);
+    const st = JSON.stringify([q.mode, q.map, q.difficulty, q.size ?? 2]);
     if (st !== sentSettings) {
       sentSettings = st;
-      party.setSettings({ mode: q.mode, map: q.map, difficulty: q.difficulty });
+      party.setSettings({ mode: q.mode, map: q.map, difficulty: q.difficulty, size: q.size ?? 2 });
     }
   }
 }
@@ -400,7 +404,7 @@ function startPartyMatch(info: StartInfo) {
   const r = info.roster[idx];
   const s = info.settings;
   startMatch({
-    mode: s.mode, map: s.map, difficulty: s.difficulty, weapon: r.weapon, secondary: r.secondary,
+    mode: s.mode, map: s.map, difficulty: s.difficulty, weapon: r.weapon, secondary: r.secondary, teamSize: s.size,
     roster: info.roster, localIndex: idx, seed: info.seed,
   }, null, 'home', party.port());
 }

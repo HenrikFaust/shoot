@@ -28,6 +28,8 @@ export interface MapDef {
    * # wall · c crate · k container · b barrel · p tree/palm · h bush · j jump pad · A blue spawn
    */
   half: string[];
+  /** id of the map whose scenery and building style this one borrows (Clash arenas) */
+  decor?: string;
 }
 
 export const MAPS: MapDef[] = [
@@ -390,5 +392,54 @@ export const YARD_MAP: MapDef = {
     '##############',
   ],
 };
+
+/** Empty walled arenas for Clash, by team size; rounds fill them with cover. */
+const CLASH_HALVES: Record<number, string[]> = {
+  1: [
+    '############',
+    '#...b.......',
+    '#...........',
+    '#...........',
+    '#...........',
+    '#AA.........',
+    '#AA.........',
+    '#...........',
+    '#...........',
+    '#...........',
+    '#...b.......',
+    '############',
+  ],
+  2: YARD_MAP.half,
+  3: [
+    '################',
+    '#....b..........',
+    '#.##............',
+    '#.##............',
+    '#...............',
+    '#...............',
+    '#...............',
+    '#...............',
+    '#AA.............',
+    '#AA.............',
+    '#...............',
+    '#...............',
+    '#...............',
+    '#...............',
+    '#.##............',
+    '#.##............',
+    '#....b..........',
+    '################',
+  ],
+};
+
+/**
+ * The Clash arena for a map: its colours, sky and surroundings, an empty yard sized for the
+ * team size. Cargo keeps the grey concrete container yard.
+ */
+export function clashArena(mapId: string, size: number): MapDef {
+  const base = mapId === 'hafen' || mapId === 'yard' ? YARD_MAP : mapById(mapId);
+  const half = CLASH_HALVES[Math.min(3, Math.max(1, size))];
+  return { ...base, id: 'clash', decor: base.id, half };
+}
 
 export const mapById = (id: string): MapDef => (id === 'range' ? RANGE_MAP : id === 'yard' ? YARD_MAP : MAPS.find((m) => m.id === id) ?? MAPS[0]);

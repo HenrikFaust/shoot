@@ -11,7 +11,7 @@ export interface LayoutPiece {
   /** tiles along its length */
   len: number;
   vertical: boolean;
-  kind: 'container' | 'barrels';
+  kind: 'container' | 'barrels' | 'wall' | 'crates' | 'tree';
   color: number;
   /** a second container sits on top */
   stack?: number;
@@ -56,7 +56,7 @@ export class GameMap {
   private baseCells: Uint8Array;
   private layoutGroup: THREE.Group | null = null;
   private layoutCells: number[] = [];
-  private drops: { o: THREE.Object3D; at: number; landed: boolean }[] = [];
+  private drops: { o: THREE.Object3D; at: number; landed: boolean; rise: boolean }[] = [];
   /** a dropped container hit the floor (dust, thud) */
   onLand: ((pos: THREE.Vector3, big: boolean) => void) | null = null;
 
@@ -105,7 +105,7 @@ export class GameMap {
       for (let k = 0; k < p.len; k++) {
         const x = p.x + (p.vertical ? 0 : k), z = p.z + (p.vertical ? k : 0);
         const i = z * this.w + x;
-        this.cells[i] = p.kind === 'container' ? 3 : 4;
+        this.cells[i] = p.kind === 'container' ? 3 : p.kind === 'wall' ? 1 : p.kind === 'tree' ? 5 : 4;
         this.layoutCells.push(i);
       }
       const cx = (p.x + (p.vertical ? 1 : p.len) / 2) * TILE, cz = (p.z + (p.vertical ? p.len : 1) / 2) * TILE;
@@ -114,12 +114,18 @@ export class GameMap {
       mark.position.set(cx, 0.02, cz);
       mark.rotation.y = p.vertical ? Math.PI / 2 : 0;
       group.add(mark);
-      const o = p.kind === 'container' ? containerMesh(p.len * TILE, p.color, p.stack) : barrelPallet((p.x * 7 + p.z * 3) % 2 === 0);
-      o.position.set(cx, 30, cz);
+      const o = p.kind === 'container' ? containerMesh(p.len * TILE, p.color, p.stack)
+        : p.kind === 'wall' ? wallPiece(p.len, styleOf(this.def), this.def)
+        : p.kind === 'crates' ? crateStack(this.def.theme.crate, (p.x + p.z) % 2 === 0)
+        : p.kind === 'tree' ? treePiece(this.def, p.x * 3 + p.z)
+        : barrelPallet((p.x * 7 + p.z * 3) % 2 === 0);
+      // walls and trees grow out of the ground, everything else drops from the sky
+      const rise = p.kind === 'wall' || p.kind === 'tree';
+      o.position.set(cx, rise ? 0 : 30, cz);
       o.visible = false;
       o.rotation.y = p.vertical ? Math.PI / 2 : 0;
       group.add(o);
-      this.drops.push({ o, at: t0 + 0.15 + n * 0.09, landed: false });
+      this.drops.push({ o, at: t0 + 0.15 + n * 0.09, landed: false, rise });
     });
     this.open = [];
     this.cells.forEach((c, i) => {
@@ -139,6 +145,18 @@ export class GameMap {
         continue;
       }
       d.o.visible = true;
+      if (d.rise) {
+        // springs up with a little overshoot
+        const k = Math.min(1, t / 0.45);
+        const y = k < 1 ? 1 - Math.pow(1 - k, 3) + Math.sin(k * Math.PI) * 0.18 : 1;
+        d.o.scale.set(1, Math.max(0.01, y), 1);
+        if (k < 1) busy = true;
+        else if (!d.landed) {
+          d.landed = true;
+          this.onLand?.(d.o.position, false);
+        }
+        continue;
+      }
       const fall = 0.55;
       if (t < fall) {
         busy = true;
@@ -443,6 +461,12 @@ export class GameMap {
     return out;
   }
 
+  /** The open tile closest to `target` that passes `filter` (falls back to the closest open tile). */
+  nearestOpen(target: THREE.Vector3, filter?: (p: THREE.Vector3) => boolean): THREE.Vector3 {
+    const tiles = this.open.map((i) => this.center(i % this.w, (i / this.w) | 0)).sort((a, b) => a.distanceTo(target) - b.distanceTo(target));
+    return tiles.find((p) => !filter || filter(p)) ?? tiles[0];
+  }
+
   randomOpen(filter?: (p: THREE.Vector3) => boolean): THREE.Vector3 {
     for (let tries = 0; tries < 40; tries++) {
       const i = this.open[(Math.random() * this.open.length) | 0];
@@ -501,15 +525,28 @@ export class GameMap {
       return im;
     };
     const [wh, ws, wl] = th.wall;
-    inst(new THREE.BoxGeometry(TILE, WALL_H, TILE), byType[1], WALL_H / 2,
+    const style = styleOf(this.def);
+    const trim = wallTrim(style, new THREE.Color().setHSL(wh, ws, wl));
+    const walls = inst(new THREE.BoxGeometry(TILE, WALL_H, TILE), byType[1], WALL_H / 2,
       () => col.setHSL(wh, ws, wl + (Math.random() - 0.5) * 0.06), true);
-    // darker wall caps give the blocks a cartoon outline from above
-    inst(new THREE.BoxGeometry(TILE * 1.001, 0.12, TILE * 1.001), byType[1], WALL_H + 0.06,
-      () => col.setHSL(wh, ws, wl + 0.12));
+    // bricks, blocks, panels or padding drawn onto every wall face
+    if (walls) walls.material = toon({ color: 0xffffff, map: wallTexture(style) });
+    // caps (snow, roof tiles, moss ...) and a darker foot give the blocks a cartoon outline
+    inst(new THREE.BoxGeometry(TILE * 1.04, trim.capH, TILE * 1.04), byType[1], WALL_H + trim.capH / 2,
+      () => col.copy(trim.cap).offsetHSL(0, 0, (Math.random() - 0.5) * 0.04));
+    inst(new THREE.BoxGeometry(TILE * 1.03, 0.22, TILE * 1.03), byType[1], 0.11, () => col.copy(trim.foot));
+    if (trim.stripe !== undefined && byType[1].length) {
+      const stripe = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE * 1.01, 0.1, TILE * 1.01),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(trim.stripe).multiplyScalar(1.6), toneMapped: false }), byType[1].length);
+      byType[1].forEach((i, n) => stripe.setMatrixAt(n, pos(i, WALL_H * 0.62)));
+      scene.add(stripe);
+    }
     // crates can be shot to pieces: keep handles to hide each one
     const crateGeo = new THREE.BoxGeometry(TILE * 0.9, CRATE_H, TILE * 0.9);
     const body = inst(crateGeo, byType[2], CRATE_H / 2,
       () => col.set(th.crate).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08));
+    // planks and a cross brace instead of a plain box
+    if (body) body.material = toon({ color: 0xffffff, map: crateTexture() });
     const band = inst(new THREE.BoxGeometry(TILE * 0.66, CRATE_H * 0.12, TILE * 0.92), byType[2], CRATE_H * 0.5,
       () => col.set(th.crate).offsetHSL(0, 0, -0.12));
     const crateEdges = new THREE.EdgesGeometry(crateGeo);
@@ -524,9 +561,13 @@ export class GameMap {
       const k = (Math.floor(x / 3) * 7 + Math.floor(z / 2) * 3) % th.containers.length;
       return col.set(th.containers[k]);
     };
-    inst(new THREE.BoxGeometry(TILE, CONTAINER_H, TILE), byType[3], CONTAINER_H / 2, contColor, true);
-    inst(new THREE.BoxGeometry(TILE * 1.02, 0.25, TILE * 0.3), byType[3], CONTAINER_H * 0.75,
-      (i) => contColor(i).offsetHSL(0, 0, -0.15));
+    // containers: neighbouring tiles become one long detailed container (like in Clash)
+    for (const run of containerRuns(this, byType[3])) {
+      const c = containerMesh(run.len * TILE, contColor(run.x + run.z * this.w).getHex());
+      c.position.set((run.x + (run.vertical ? 1 : run.len) / 2) * TILE, 0, (run.z + (run.vertical ? run.len : 1) / 2) * TILE);
+      c.rotation.y = run.vertical ? Math.PI / 2 : 0;
+      scene.add(c);
+    }
     inst(new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10), byType[4], 0.65,
       () => col.set(Math.random() < 0.5 ? 0xd64541 : 0x2e86de));
     inst(new THREE.CylinderGeometry(0.64, 0.64, 0.12, 10), byType[4], 1.0, () => col.set(0x2d3436));
@@ -960,7 +1001,7 @@ export class GameMap {
   }
 
   private decorate(scene: THREE.Scene): void {
-    const id = this.def.id;
+    const id = this.def.decor ?? this.def.id;
     const rim: [number, number] = [1.2, RIM - 0.6];
     if (id === 'sandsturm') {
       scatter(this, scene, ['tree:palm', 'tree:palmShort', 'cactus', 'rock:a'], 40, 2.5, 5.5, rim);
@@ -983,7 +1024,7 @@ export class GameMap {
       scatter(this, scene, ['pipe'], 12, 1, 2, rim);
     } else if (id === 'arena') {
       this.buildStands(scene);
-    } else if (id === 'yard') {
+    } else if (id === 'yard' || id === 'clash') {
       scatter(this, scene, ['crate:blaster', 'crate:color'], 24, 1.2, 2.4, rim);
       scatter(this, scene, ['tree:palm', 'tree:palmShort'], 10, 2.5, 4.5, rim);
     } else {
@@ -1266,4 +1307,261 @@ function floorMarkGeo(length: number, width: number): THREE.BufferGeometry {
   const geo = mergeGeometries(parts)!;
   for (const p of parts) p.dispose();
   return geo;
+}
+
+// ------------------------------------------------------------------ building styles
+
+export type BuildStyle = 'sand' | 'cargo' | 'stucco' | 'ice' | 'stone' | 'metal' | 'arena' | 'plain';
+const STYLES: Record<string, BuildStyle> = {
+  sandsturm: 'sand', hafen: 'cargo', yard: 'cargo', schrott: 'cargo', altstadt: 'stucco',
+  frost: 'ice', tempel: 'stone', orbit: 'metal', arena: 'arena',
+};
+/** How a map builds its walls (Clash arenas borrow the style of the map they come from). */
+export const styleOf = (def: MapDef): BuildStyle => STYLES[def.decor ?? def.id] ?? 'plain';
+
+/** Cap on top, foot at the bottom and an optional glowing stripe, per style. */
+function wallTrim(style: BuildStyle, wall: THREE.Color): { cap: THREE.Color; capH: number; foot: THREE.Color; stripe?: number } {
+  const lighter = wall.clone().offsetHSL(0.01, 0.08, 0.07), darker = wall.clone().offsetHSL(0, 0, -0.16);
+  switch (style) {
+    case 'ice': return { cap: new THREE.Color(0xffffff), capH: 0.32, foot: wall.clone().offsetHSL(0, 0, -0.1) };
+    case 'stucco': return { cap: new THREE.Color(0xc8643c), capH: 0.22, foot: darker };
+    case 'stone': return { cap: new THREE.Color(0x6f9a45), capH: 0.16, foot: darker };
+    case 'metal': return { cap: new THREE.Color(0x4a5263), capH: 0.16, foot: new THREE.Color(0x3a404c), stripe: 0x4ff0ff };
+    case 'arena': return { cap: new THREE.Color(0xffffff), capH: 0.2, foot: darker };
+    default: return { cap: lighter, capH: 0.14, foot: darker };
+  }
+}
+
+const texCache = new Map<string, THREE.CanvasTexture>();
+function canvasTex(key: string, draw: (g: CanvasRenderingContext2D, s: number) => void): THREE.CanvasTexture {
+  let t = texCache.get(key);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 128, 128);
+  draw(g, 128);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  texCache.set(key, t);
+  return t;
+}
+
+/** Light grey detail (the instance colour tints it): blocks, bricks, panels, padding. */
+export function wallTexture(style: BuildStyle): THREE.CanvasTexture {
+  return canvasTex(`wall-${style}`, (g, s) => {
+    const line = (c: string, w: number, x1: number, y1: number, x2: number, y2: number) => {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+      g.stroke();
+    };
+    const speckle = (n: number, c: string) => {
+      g.fillStyle = c;
+      for (let i = 0; i < n; i++) g.fillRect((i * 53) % s, (i * 97) % s, 3, 3);
+    };
+    const blocks = (rows: number, mortar: string, w: number) => {
+      const h = s / rows;
+      for (let r = 0; r < rows; r++) {
+        line(mortar, w, 0, r * h, s, r * h);
+        const off = r % 2 ? s / 4 : 0;
+        for (let x = off; x < s + 1; x += s / 2) line(mortar, w, x, r * h, x, (r + 1) * h);
+      }
+    };
+    switch (style) {
+      case 'sand':
+        g.fillStyle = '#f4f0e8';
+        g.fillRect(0, 0, s, s);
+        blocks(3, '#c9bfae', 4);
+        speckle(40, '#e2d8c6');
+        break;
+      case 'stucco':
+        speckle(70, '#ece6dc');
+        line('#d6cbbb', 3, 20, 40, 34, 58);
+        line('#d6cbbb', 3, 34, 58, 30, 72);
+        g.fillStyle = '#d9d0c2';
+        g.fillRect(0, s * 0.82, s, s * 0.18);
+        break;
+      case 'ice':
+        g.fillStyle = '#f3fbff';
+        g.fillRect(0, 0, s, s);
+        line('rgba(255,255,255,0.9)', 10, 10, s, s * 0.6, 0);
+        line('rgba(255,255,255,0.7)', 5, s * 0.45, s, s, s * 0.2);
+        line('#cfe6f2', 3, 30, 20, 50, 46);
+        line('#cfe6f2', 3, 50, 46, 44, 70);
+        break;
+      case 'stone': {
+        g.fillStyle = '#ecebe6';
+        g.fillRect(0, 0, s, s);
+        const rows = [0, 36, 70, 104, 128];
+        for (let r = 0; r < 4; r++) {
+          line('#a9a79c', 5, 0, rows[r], s, rows[r]);
+          const xs = r % 2 ? [22, 70, 112] : [44, 96];
+          for (const x of xs) line('#a9a79c', 5, x, rows[r], x + 4, rows[r + 1]);
+        }
+        speckle(30, '#cfd8c0');
+        break;
+      }
+      case 'metal':
+        g.fillStyle = '#eef1f5';
+        g.fillRect(0, 0, s, s);
+        g.strokeStyle = '#a9b1bf';
+        g.lineWidth = 5;
+        g.strokeRect(6, 6, s - 12, s - 12);
+        line('#a9b1bf', 3, 6, s / 2, s - 6, s / 2);
+        g.fillStyle = '#9aa3b2';
+        for (const [x, y] of [[14, 14], [s - 14, 14], [14, s - 14], [s - 14, s - 14]]) {
+          g.beginPath();
+          g.arc(x, y, 4, 0, Math.PI * 2);
+          g.fill();
+        }
+        break;
+      case 'arena':
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = '#e4e8ef';
+        g.fillRect(0, s * 0.42, s, s * 0.16);
+        for (let x = 0; x < s; x += s / 4) line('#d7dce5', 3, x, 0, x, s);
+        break;
+      default:
+        g.fillStyle = '#f1f1ef';
+        g.fillRect(0, 0, s, s);
+        blocks(2, '#c9c9c4', 3);
+        speckle(30, '#e0e0dc');
+    }
+  });
+}
+
+/** Wooden planks with a frame and a cross brace. */
+export function crateTexture(): THREE.CanvasTexture {
+  return canvasTex('crate', (g, s) => {
+    g.fillStyle = '#f2ece4';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = '#c2ad94';
+    g.lineWidth = 3;
+    for (let y = s / 4; y < s; y += s / 4) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(s, y);
+      g.stroke();
+    }
+    g.strokeStyle = '#a98f72';
+    g.lineWidth = 12;
+    g.strokeRect(6, 6, s - 12, s - 12);
+    g.lineWidth = 10;
+    g.beginPath();
+    g.moveTo(12, 12);
+    g.lineTo(s - 12, s - 12);
+    g.stroke();
+  });
+}
+
+/** Groups neighbouring container tiles into long containers (horizontal first). */
+function containerRuns(map: GameMap, cells: number[]): { x: number; z: number; len: number; vertical: boolean }[] {
+  const left = new Set(cells);
+  const runs: { x: number; z: number; len: number; vertical: boolean }[] = [];
+  const W = map.w;
+  for (const i of cells) {
+    if (!left.has(i)) continue;
+    const x = i % W, z = (i / W) | 0;
+    let h = 1;
+    while (h < 3 && left.has(i + h) && (i + h) % W !== 0) h++;
+    let v = 1;
+    while (v < 3 && left.has(i + v * W)) v++;
+    const vertical = v > h;
+    const len = vertical ? v : h;
+    for (let k = 0; k < len; k++) left.delete(vertical ? i + k * W : i + k);
+    runs.push({ x, z, len, vertical });
+  }
+  return runs;
+}
+
+const pieceMats = new Map<string, THREE.Material>();
+function pieceMat(key: string, make: () => THREE.Material): THREE.Material {
+  let m = pieceMats.get(key);
+  if (!m) {
+    m = make();
+    pieceMats.set(key, m);
+  }
+  return m;
+}
+
+/** A straight wall segment in the map's building style (Clash rounds). */
+function wallPiece(len: number, style: BuildStyle, def: MapDef): THREE.Group {
+  const root = new THREE.Group();
+  const [wh, ws, wl] = def.theme.wall;
+  const wall = new THREE.Color().setHSL(wh, ws, wl);
+  const trim = wallTrim(style, wall);
+  const L = len * TILE;
+  const body = pieceMat(`wall-${style}-${wall.getHex()}`, () => toon({ color: wall, map: wallTexture(style) }));
+  for (let k = 0; k < len; k++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(TILE, WALL_H, TILE), body);
+    b.position.set(-L / 2 + (k + 0.5) * TILE, WALL_H / 2, 0);
+    b.castShadow = b.receiveShadow = true;
+    root.add(b);
+  }
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(L + 0.08, trim.capH, TILE * 1.04),
+    pieceMat(`cap-${trim.cap.getHex()}`, () => toon({ color: trim.cap })));
+  cap.position.y = WALL_H + trim.capH / 2;
+  cap.castShadow = true;
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(L + 0.06, 0.22, TILE * 1.03),
+    pieceMat(`foot-${trim.foot.getHex()}`, () => toon({ color: trim.foot })));
+  foot.position.y = 0.11;
+  root.add(cap, foot);
+  if (trim.stripe !== undefined) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(L + 0.02, 0.1, TILE * 1.01),
+      pieceMat(`stripe-${trim.stripe}`, () => new THREE.MeshBasicMaterial({ color: new THREE.Color(trim.stripe).multiplyScalar(1.6), toneMapped: false })));
+    st.position.y = WALL_H * 0.62;
+    root.add(st);
+  }
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L, WALL_H, TILE)), EDGE_MAT);
+  edges.position.y = WALL_H / 2;
+  root.add(edges);
+  root.userData.big = true;
+  return root;
+}
+
+/** Two or three wooden crates stacked on one tile. */
+function crateStack(color: number, tall: boolean): THREE.Group {
+  const root = new THREE.Group();
+  const mat = pieceMat(`crate-${color}`, () => toon({ color, map: crateTexture() }));
+  const add = (sz: number, x: number, y: number, z: number, r: number) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), mat);
+    b.position.set(x, y + sz / 2, z);
+    b.rotation.y = r;
+    b.castShadow = b.receiveShadow = true;
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), EDGE_MAT);
+    b.add(e);
+    root.add(b);
+  };
+  add(1.3, -0.15, 0, 0.1, 0.1);
+  add(0.8, 0.45, 0, -0.45, -0.3);
+  if (tall) add(0.9, -0.1, 1.3, 0.05, 0.35);
+  root.userData.big = false;
+  return root;
+}
+
+/** A tree or palm that fits the map (Clash rounds). */
+function treePiece(def: MapDef, n: number): THREE.Group {
+  const root = new THREE.Group();
+  const tree = def.theme.tree;
+  const keys = tree === 'palm' ? ['tree:palm', 'tree:palmShort'] : tree === 'pine' ? ['tree:pine', 'tree:pineRound']
+    : tree === 'jungle' ? ['tree:palmBend', 'tree:fat'] : ['tree:default', 'tree:oak'];
+  const t = modelSized(keys[n % keys.length], tree === 'palm' || tree === 'jungle' ? 4.4 : 3.9);
+  if (t) {
+    t.rotation.y = (n * 1.7) % (Math.PI * 2);
+    root.add(t);
+  } else {
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.6, 0.45), toon({ color: 0x8b5a2b }));
+    trunk.position.y = 1.3;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.6, 1.9), toon({ color: 0x3f9b3f }));
+    top.position.y = 3;
+    root.add(trunk, top);
+  }
+  root.userData.big = false;
+  return root;
 }

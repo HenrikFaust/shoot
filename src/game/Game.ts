@@ -10,7 +10,7 @@ import { Hud } from '../ui/hud';
 import { GameMode, MODES, createMode } from './modes';
 import type { LayoutPiece } from './map';
 import { WEAPONS, WeaponDef, WeaponState, weaponById } from './weapons';
-import { mapById } from './maps';
+import { clashArena, mapById } from './maps';
 import { Pickup, PickupKind, animatePickup, buildPickupMesh, showRespawn } from './pickups';
 import { Minimap } from '../ui/minimap';
 import type { Look } from './looks';
@@ -22,6 +22,8 @@ import { seedRandom } from '../net/seed';
 export interface MatchOptions {
   mode: string;
   map: string;
+  /** Clash: players per team (1-3) */
+  teamSize?: number;
   difficulty: string;
   weapon: string;
   /** second weapon, swapped with 1/2 or the switcher at the top */
@@ -237,9 +239,10 @@ export class Game {
     const unseed = opts.seed !== undefined ? seedRandom(opts.seed) : null;
     this.difficulty = DIFFICULTIES.find((d) => d.id === opts.difficulty) ?? DIFFICULTIES[1];
     this.campaign = !!opts.campaign;
-    // some modes bring their own arena (Container Clash: the yard)
-    this.map = new GameMap(mapById(MODES.find((m) => m.id === opts.mode)?.map ?? opts.map));
-    this.mode = createMode(opts.mode, opts.mission);
+    // Clash builds an empty arena in the map's style; some modes bring their own map
+    this.map = new GameMap(opts.mode === 'yard' ? clashArena(opts.map, opts.teamSize ?? 2)
+      : mapById(MODES.find((m) => m.id === opts.mode)?.map ?? opts.map));
+    this.mode = createMode(opts.mode, opts.mission, opts.teamSize);
     if (opts.settings) this.settings = { ...opts.settings };
     this.difficultyId = this.difficulty.id;
     this.setupScene();
@@ -632,6 +635,14 @@ export class Game {
   /** Keep characters from standing inside each other. */
   private separate(): void {
     const min = RADIUS * 2;
+    for (const a of this.actors) {
+      // a broken position would spread to everyone through the push below: put it back on the map
+      if (!Number.isFinite(a.pos.x) || !Number.isFinite(a.pos.z)) {
+        const p = this.map.randomOpen();
+        a.pos.set(p.x, 0, p.z);
+        a.vel.set(0, 0, 0);
+      }
+    }
     for (let i = 0; i < this.actors.length; i++) {
       const a = this.actors[i];
       if (!a.alive) continue;
@@ -640,7 +651,7 @@ export class Game {
         if (!b.alive) continue;
         const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 >= min * min || d2 < 1e-6) continue;
+        if (!(d2 < min * min) || d2 < 1e-6) continue;
         const d = Math.sqrt(d2), push = (min - d) / 2;
         a.pos.x -= (dx / d) * push;
         a.pos.z -= (dz / d) * push;
